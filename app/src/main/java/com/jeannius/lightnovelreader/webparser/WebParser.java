@@ -43,7 +43,9 @@ public abstract class WebParser {
     }
 
     protected StringBuffer handleParsing(List<Element> textBase) {
-//        System.out.printf("\n\n\ntextBase: \n%s\n\n\n", textBase.toString());
+        if (textBase.isEmpty()) {
+            return new StringBuffer("Content not found \u2014 site layout may have changed");
+        }
         String readable = textBase.get(0).toString();
         Document jsoupDoc = Jsoup.parse(readable);
         Document.OutputSettings outputSettings = new Document.OutputSettings();

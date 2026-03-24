@@ -65,9 +65,9 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
             filterStatus = Novel.Status.valueOf(statusName);
         }
         
-        dbHelper = new NovelDatabaseHelper(getContext());
+        dbHelper = NovelDatabaseHelper.getInstance(getContext());
         sortPreferences = new SortPreferences(getContext());
-        cloudBackupManager = new CloudBackupManager(getContext());
+        cloudBackupManager = CloudBackupManager.getInstance(getContext());
         
         // Initialize drive service if user is signed in
         GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(getContext());
@@ -135,21 +135,9 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     
     @Override
     public void onNovelClick(Novel novel) {
-        // Navigate to reader with the novel URL
-        ReaderFragment readerFragment = new ReaderFragment();
-        Bundle args = new Bundle();
-        args.putString("url", novel.getUrl());
-        readerFragment.setArguments(args);
-        
-        // Use the activity's fragment manager instead of parent fragment manager
-        requireActivity().getSupportFragmentManager().beginTransaction()
-                .replace(R.id.fragment_container, readerFragment)
-                .addToBackStack(null)
-                .commit();
-        
-        // Update bottom navigation
+        // Navigate to reader with the novel URL using the proper MainActivity method
         if (getActivity() instanceof MainActivityWithBottomNav) {
-            ((MainActivityWithBottomNav) getActivity()).navigateToReader();
+            ((MainActivityWithBottomNav) getActivity()).navigateToReaderWithUrl(novel.getUrl());
         }
     }
     
@@ -207,7 +195,7 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     }
     
     private void updateNovelStatus(Novel novel, Novel.Status newStatus) {
-        dbHelper.updateNovelStatus(novel.getUrl(), newStatus);
+        dbHelper.updateNovelStatus(novel.getTitle(), newStatus);
         Toast.makeText(getContext(), "Moved to " + newStatus.getDisplayName(), Toast.LENGTH_SHORT).show();
         loadNovels(); // Refresh the list
         
@@ -220,7 +208,7 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
                 .setTitle("Delete Novel")
                 .setMessage("Are you sure you want to delete \"" + novel.getTitle() + "\"?")
                 .setPositiveButton("Delete", (dialog, which) -> {
-                    dbHelper.deleteNovel(novel.getUrl());
+                    dbHelper.deleteNovel(novel.getTitle());
                     Toast.makeText(getContext(), "Novel deleted", Toast.LENGTH_SHORT).show();
                     loadNovels(); // Refresh the list
                     
@@ -281,55 +269,12 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     }
     
     private void backupToCloudIfSignedIn() {
-        GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(getContext());
-        if (account != null) {
-            // User is signed in, proceed with backup
-            dbHelper.backupToCloud(cloudBackupManager, new CloudBackupManager.BackupCallback() {
-                @Override
-                public void onSuccess() {
-                    requireActivity().runOnUiThread(() -> {
-                        Toast.makeText(requireContext(), "Auto backup successful", Toast.LENGTH_SHORT).show();
-                    });
-                }
-                
-                @Override
-                public void onError(String error) {
-                    requireActivity().runOnUiThread(() -> {
-                        Toast.makeText(requireContext(), "Auto backup failed: " + error, Toast.LENGTH_SHORT).show();
-                    });
-                }
-                
-                @Override
-                public void onProgress(String message) {
-                    // Silent progress for automatic backups
-                }
-            });
-        } else {
-            // User not signed in, prompt to sign in
-            showCloudBackupSignInDialog();
-        }
-    }
-    
-    private void showCloudBackupSignInDialog() {
-        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle("Cloud Backup")
-                .setMessage("Sign in to Google Drive to automatically backup your library changes to the cloud?")
-                .setPositiveButton("Sign In", (dialog, which) -> {
-                    // Navigate to Settings to sign in
-                    ((com.jeannius.lightnovelreader.MainActivityWithBottomNav) requireActivity()).navigateToSettings();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        if (!isAdded()) return;
+        cloudBackupManager.backupToCloudIfSignedIn(dbHelper, getActivity());
     }
     
     @Override
     public void onDestroy() {
-        if (dbHelper != null) {
-            dbHelper.close();
-        }
-        if (cloudBackupManager != null) {
-            cloudBackupManager.shutdown();
-        }
         super.onDestroy();
     }
 }

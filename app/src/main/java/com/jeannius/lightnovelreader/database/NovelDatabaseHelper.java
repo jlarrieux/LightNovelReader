@@ -14,12 +14,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class NovelDatabaseHelper extends SQLiteOpenHelper {
-    
+
     private static final String DATABASE_NAME = "novels.db";
-    private static final int DATABASE_VERSION = 3;
-    
+    private static final int DATABASE_VERSION = 4;
+
+    private static NovelDatabaseHelper instance;
     private Context context;
-    
+
+    public static synchronized NovelDatabaseHelper getInstance(Context context) {
+        if (instance == null) {
+            instance = new NovelDatabaseHelper(context.getApplicationContext());
+        }
+        return instance;
+    }
+
     // Table name
     private static final String TABLE_NOVELS = "novels";
     
@@ -36,8 +44,8 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
     // Create table SQL
     private static final String CREATE_TABLE_NOVELS = "CREATE TABLE " + TABLE_NOVELS + "("
             + COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT,"
-            + COLUMN_TITLE + " TEXT NOT NULL,"
-            + COLUMN_URL + " TEXT NOT NULL UNIQUE,"
+            + COLUMN_TITLE + " TEXT NOT NULL UNIQUE,"
+            + COLUMN_URL + " TEXT NOT NULL,"
             + COLUMN_CURRENT_CHAPTER + " TEXT,"
             + COLUMN_LAST_READ_DATE + " INTEGER,"
             + COLUMN_DATE_ADDED + " INTEGER,"
@@ -65,6 +73,52 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             // Add personal_notes column to existing table
             db.execSQL("ALTER TABLE " + TABLE_NOVELS + " ADD COLUMN " + COLUMN_PERSONAL_NOTES + " TEXT DEFAULT ''");
         }
+        if (oldVersion < 4) {
+            // Migration to use title as unique key instead of URL
+            migrateTitleAsUniqueKey(db);
+        }
+    }
+    
+    private void migrateTitleAsUniqueKey(SQLiteDatabase db) {
+        // Create new table with title as unique key
+        String CREATE_NEW_TABLE = "CREATE TABLE " + TABLE_NOVELS + "_new ("
+                + COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + COLUMN_TITLE + " TEXT NOT NULL UNIQUE,"
+                + COLUMN_URL + " TEXT NOT NULL,"
+                + COLUMN_CURRENT_CHAPTER + " TEXT,"
+                + COLUMN_LAST_READ_DATE + " INTEGER,"
+                + COLUMN_DATE_ADDED + " INTEGER,"
+                + COLUMN_STATUS + " TEXT NOT NULL,"
+                + COLUMN_PERSONAL_NOTES + " TEXT"
+                + ")";
+        
+        db.execSQL(CREATE_NEW_TABLE);
+        
+        // Insert deduplicated data, keeping the most recent entry per title
+        // Uses MIN(ROWID) as tiebreaker when multiple rows share the same MAX(last_read_date)
+        String insertQuery = "INSERT INTO " + TABLE_NOVELS + "_new (" +
+                COLUMN_TITLE + ", " + COLUMN_URL + ", " + COLUMN_CURRENT_CHAPTER + ", " +
+                COLUMN_LAST_READ_DATE + ", " + COLUMN_DATE_ADDED + ", " + COLUMN_STATUS + ", " +
+                COLUMN_PERSONAL_NOTES + ") " +
+                "SELECT " + COLUMN_TITLE + ", " + COLUMN_URL + ", " + COLUMN_CURRENT_CHAPTER + ", " +
+                COLUMN_LAST_READ_DATE + ", " + COLUMN_DATE_ADDED + ", " + COLUMN_STATUS + ", " +
+                COLUMN_PERSONAL_NOTES + " " +
+                "FROM " + TABLE_NOVELS + " n1 " +
+                "WHERE " + COLUMN_LAST_READ_DATE + " = (" +
+                    "SELECT MAX(" + COLUMN_LAST_READ_DATE + ") " +
+                    "FROM " + TABLE_NOVELS + " n2 " +
+                    "WHERE n1." + COLUMN_TITLE + " = n2." + COLUMN_TITLE + ") " +
+                "AND ROWID = (" +
+                    "SELECT MIN(ROWID) " +
+                    "FROM " + TABLE_NOVELS + " n3 " +
+                    "WHERE n3." + COLUMN_TITLE + " = n1." + COLUMN_TITLE +
+                    " AND n3." + COLUMN_LAST_READ_DATE + " = n1." + COLUMN_LAST_READ_DATE + ")";
+        
+        db.execSQL(insertQuery);
+        
+        // Drop old table and rename new table
+        db.execSQL("DROP TABLE " + TABLE_NOVELS);
+        db.execSQL("ALTER TABLE " + TABLE_NOVELS + "_new RENAME TO " + TABLE_NOVELS);
     }
     
     // Insert or update novel
@@ -81,19 +135,36 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         values.put(COLUMN_PERSONAL_NOTES, novel.getPersonalNotes());
         
         // Check if novel exists
-        Novel existing = getNovelByUrl(novel.getUrl());
+        Novel existing = getNovelByTitle(novel.getTitle());
         if (existing != null) {
             // Update - but preserve original date_added
             values.put(COLUMN_DATE_ADDED, existing.getDateAdded());
-            return db.update(TABLE_NOVELS, values, COLUMN_URL + " = ?", 
-                    new String[]{novel.getUrl()});
+            return db.update(TABLE_NOVELS, values, COLUMN_TITLE + " = ?", 
+                    new String[]{novel.getTitle()});
         } else {
             // Insert
             return db.insert(TABLE_NOVELS, null, values);
         }
     }
     
-    // Get novel by URL
+    // Get novel by title
+    public Novel getNovelByTitle(String title) {
+        SQLiteDatabase db = this.getReadableDatabase();
+        
+        Cursor cursor = db.query(TABLE_NOVELS, null, 
+                COLUMN_TITLE + " = ?", new String[]{title}, 
+                null, null, null);
+        
+        Novel novel = null;
+        if (cursor.moveToFirst()) {
+            novel = cursorToNovel(cursor);
+        }
+        cursor.close();
+        
+        return novel;
+    }
+    
+    // Get novel by URL (for backward compatibility during migration)
     public Novel getNovelByUrl(String url) {
         SQLiteDatabase db = this.getReadableDatabase();
         
@@ -148,43 +219,43 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
     }
     
     // Update novel status
-    public int updateNovelStatus(String url, Novel.Status status) {
+    public int updateNovelStatus(String title, Novel.Status status) {
         SQLiteDatabase db = this.getWritableDatabase();
         
         ContentValues values = new ContentValues();
         values.put(COLUMN_STATUS, status.name());
         
-        return db.update(TABLE_NOVELS, values, COLUMN_URL + " = ?", 
-                new String[]{url});
+        return db.update(TABLE_NOVELS, values, COLUMN_TITLE + " = ?", 
+                new String[]{title});
     }
     
     // Update personal notes
-    public int updatePersonalNotes(String url, String notes) {
+    public int updatePersonalNotes(String title, String notes) {
         SQLiteDatabase db = this.getWritableDatabase();
         
         ContentValues values = new ContentValues();
         values.put(COLUMN_PERSONAL_NOTES, notes);
         
-        return db.update(TABLE_NOVELS, values, COLUMN_URL + " = ?", 
-                new String[]{url});
+        return db.update(TABLE_NOVELS, values, COLUMN_TITLE + " = ?", 
+                new String[]{title});
     }
     
     // Delete novel
-    public int deleteNovel(String url) {
+    public int deleteNovel(String title) {
         SQLiteDatabase db = this.getWritableDatabase();
-        return db.delete(TABLE_NOVELS, COLUMN_URL + " = ?", new String[]{url});
+        return db.delete(TABLE_NOVELS, COLUMN_TITLE + " = ?", new String[]{title});
     }
     
     // Helper method to convert cursor to Novel
     private Novel cursorToNovel(Cursor cursor) {
         Novel novel = new Novel();
-        novel.setId(cursor.getLong(cursor.getColumnIndex(COLUMN_ID)));
-        novel.setTitle(cursor.getString(cursor.getColumnIndex(COLUMN_TITLE)));
-        novel.setUrl(cursor.getString(cursor.getColumnIndex(COLUMN_URL)));
-        novel.setCurrentChapter(cursor.getString(cursor.getColumnIndex(COLUMN_CURRENT_CHAPTER)));
-        novel.setLastReadDate(cursor.getLong(cursor.getColumnIndex(COLUMN_LAST_READ_DATE)));
-        
-        // Handle date_added which might be null for existing records
+        novel.setId(cursor.getLong(cursor.getColumnIndexOrThrow(COLUMN_ID)));
+        novel.setTitle(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_TITLE)));
+        novel.setUrl(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_URL)));
+        novel.setCurrentChapter(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_CURRENT_CHAPTER)));
+        novel.setLastReadDate(cursor.getLong(cursor.getColumnIndexOrThrow(COLUMN_LAST_READ_DATE)));
+
+        // Handle date_added which might be null for existing records (optional column)
         int dateAddedIndex = cursor.getColumnIndex(COLUMN_DATE_ADDED);
         if (dateAddedIndex != -1 && !cursor.isNull(dateAddedIndex)) {
             novel.setDateAdded(cursor.getLong(dateAddedIndex));
@@ -192,8 +263,8 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             // Use last read date as fallback for old records
             novel.setDateAdded(novel.getLastReadDate());
         }
-        
-        String statusStr = cursor.getString(cursor.getColumnIndex(COLUMN_STATUS));
+
+        String statusStr = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_STATUS));
         novel.setStatus(Novel.Status.valueOf(statusStr));
         
         // Handle personal_notes which might be null for existing records

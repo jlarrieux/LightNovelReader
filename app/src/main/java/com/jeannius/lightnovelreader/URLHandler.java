@@ -31,19 +31,24 @@ import okhttp3.ResponseBody;
 
 public class URLHandler {
 
+    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build();
+
+    private static final URLHandler INSTANCE = new URLHandler();
+
+    public static URLHandler getInstance() {
+        return INSTANCE;
+    }
+
     public CompletableFuture<WebParserResponse> handleURL(String url, Set<String> freeWebNovelSynonyms, Set<String> blockedStrings) {
         Request request = new Request.Builder().url(url).build();
 
-        // set timeouts when creating the OkHttpClient
-        OkHttpClient client = new OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS) // set the connection timeout
-                .writeTimeout(10, TimeUnit.SECONDS) // set the write timeout
-                .readTimeout(30, TimeUnit.SECONDS) // set the read timeout
-                .build();
-
         CompletableFuture<WebParserResponse> future = new CompletableFuture<>();
 
-        client.newCall(request).enqueue(new Callback() {
+        CLIENT.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
                 future.completeExceptionally(e);
@@ -57,7 +62,6 @@ public class URLHandler {
                     StringBuffer value = new StringBuffer(responseBody.string());
                     Document doc = Jsoup.parse(value.toString());
                     doc.select("script").remove();
-                    System.out.println(doc);
 
                     String host = getUrlHost(url);
                     WebParser webParser;
@@ -122,10 +126,6 @@ public class URLHandler {
             e.printStackTrace();
         }
         return "";
-    }
-
-    private void saveAll(){
-
     }
 
 }

@@ -17,6 +17,8 @@ import com.google.api.services.drive.DriveScopes;
 import com.google.api.services.drive.model.File;
 import com.google.api.services.drive.model.FileList;
 import com.google.api.client.http.FileContent;
+import android.widget.Toast;
+import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
@@ -27,23 +29,70 @@ public class CloudBackupManager {
     private static final String TAG = "CloudBackupManager";
     private static final String BACKUP_FILENAME = "lightnovel_backup.db";
     private static final String APP_FOLDER = "appDataFolder";
-    
+
+    private static CloudBackupManager instance;
+    private static boolean signInPromptShown = false;
+
     private Context context;
     private Drive driveService;
     private GoogleSignInClient googleSignInClient;
     private ExecutorService executor;
-    
+
     public interface BackupCallback {
         void onSuccess();
         void onError(String error);
         void onProgress(String message);
     }
-    
-    public CloudBackupManager(Context context) {
+
+    public static synchronized CloudBackupManager getInstance(Context context) {
+        if (instance == null) {
+            instance = new CloudBackupManager(context.getApplicationContext());
+        }
+        return instance;
+    }
+
+    private CloudBackupManager(Context context) {
         this.context = context;
         this.executor = Executors.newSingleThreadExecutor();
         if (isGooglePlayServicesAvailable()) {
             initializeGoogleSignIn();
+        }
+    }
+
+    public void backupToCloudIfSignedIn(NovelDatabaseHelper databaseHelper, android.app.Activity activity) {
+        GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
+        if (account != null) {
+            databaseHelper.backupToCloud(this, new BackupCallback() {
+                @Override
+                public void onSuccess() {
+                    if (activity != null && !activity.isFinishing()) {
+                        activity.runOnUiThread(() ->
+                            Toast.makeText(activity, "Auto backup successful", Toast.LENGTH_SHORT).show());
+                    }
+                }
+                @Override
+                public void onError(String error) {
+                    if (activity != null && !activity.isFinishing()) {
+                        activity.runOnUiThread(() ->
+                            Toast.makeText(activity, "Auto backup failed: " + error, Toast.LENGTH_SHORT).show());
+                    }
+                }
+                @Override
+                public void onProgress(String message) { }
+            });
+        } else if (!signInPromptShown && activity != null && !activity.isFinishing()) {
+            signInPromptShown = true;
+            activity.runOnUiThread(() ->
+                new androidx.appcompat.app.AlertDialog.Builder(activity)
+                    .setTitle("Cloud Backup")
+                    .setMessage("Sign in to Google Drive to automatically backup your reading progress?")
+                    .setPositiveButton("Sign In", (dialog, which) -> {
+                        if (activity instanceof com.jeannius.lightnovelreader.MainActivityWithBottomNav) {
+                            ((com.jeannius.lightnovelreader.MainActivityWithBottomNav) activity).navigateToSettings();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show());
         }
     }
     
@@ -279,9 +328,6 @@ public class CloudBackupManager {
         void onResult(boolean exists, String lastModified);
     }
     
-    public void shutdown() {
-        if (executor != null && !executor.isShutdown()) {
-            executor.shutdown();
-        }
-    }
+    // App-lifetime singleton: executor is never shut down during normal operation.
+    // OS reclaims resources on process death.
 }

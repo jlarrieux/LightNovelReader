@@ -82,13 +82,14 @@ public class ReaderFragment extends Fragment {
     private NovelDatabaseHelper databaseHelper;
     private Novel currentNovel;
     private CloudBackupManager cloudBackupManager;
+    private boolean launchTtsAfterLoad = false;
     
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         
-        databaseHelper = new NovelDatabaseHelper(getContext());
-        cloudBackupManager = new CloudBackupManager(getContext());
+        databaseHelper = NovelDatabaseHelper.getInstance(getContext());
+        cloudBackupManager = CloudBackupManager.getInstance(getContext());
         
         // Initialize drive service if user is signed in
         GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(getContext());
@@ -114,13 +115,18 @@ public class ReaderFragment extends Fragment {
         setupClickListeners();
         loadSavedData();
         
-        // Check if URL was passed from another fragment
+        // Check if URL was passed from another fragment - this takes priority over saved data
         Bundle args = getArguments();
         if (args != null && args.containsKey("url")) {
             String url = args.getString("url");
+            JeanniusLogger.log("ReaderFragment: Setting URL from arguments: " + url);
             urlEditText.setText(url);
-            // Don't automatically start reading, just load the content
+            // Clear the current text to ensure fresh content loads
+            fullTextEditText.setText("");
+            // Load the content automatically when navigating from library
             loadNovelContent();
+        } else {
+            JeanniusLogger.log("ReaderFragment: No URL argument found, using saved data");
         }
         
         return view;
@@ -157,11 +163,14 @@ public class ReaderFragment extends Fragment {
         speakButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                // Clear current text to ensure fresh content is loaded
-                tempText = null;
-                fullTextEditText.setText("");
-                // Load content (TTS will launch automatically after loading)
-                loadNovelContent();
+                if (tempText != null && tempText.length() > 0) {
+                    launchTtsApp();
+                } else {
+                    tempText = null;
+                    fullTextEditText.setText("");
+                    launchTtsAfterLoad = true;
+                    loadNovelContent();
+                }
             }
         });
         
@@ -196,16 +205,21 @@ public class ReaderFragment extends Fragment {
     
     private void loadSavedData() {
         currentLink = loadFromLocal(CURRENT_LINK_FILE_NAME, getContext());
-        urlEditText.setText(currentLink);
+        
+        // Only set URL if no URL argument was passed
+        Bundle args = getArguments();
+        if (args == null || !args.containsKey("url")) {
+            JeanniusLogger.log("ReaderFragment: Loading saved URL: " + currentLink);
+            urlEditText.setText(currentLink);
+        } else {
+            JeanniusLogger.log("ReaderFragment: Skipping saved URL, using argument instead");
+        }
+        
         nextLink = loadFromLocal(NEXT_LINK_FILE_NAME, getContext());
         previousLink = loadFromLocal(PREVIOUS_LINK_FILE_NAME, getContext());
         novelMap = loadNovelMapFromLocal(NOVEL_MAP_FILE_NAME, getContext());
         freeNovelSynonyms = loadSetFromLocal(FREE_WEB_NOVEL_SYNONYMS, getContext());
         blockedStringsSet = loadSetFromLocal(BLOCKED_STRINGS, getContext());
-    }
-    
-    private void getTextFromWeb() {
-        loadNovelContent();
     }
     
     private void loadNovelContent() {
@@ -225,20 +239,18 @@ public class ReaderFragment extends Fragment {
         fullTextEditText.setVisibility(View.GONE);
         loadingText.setText("Loading novel content...");
         
-        freeNovelSynonyms.add("freewebnovel.noveleast.com");
-        freeNovelSynonyms.add("freewebnovel.comenovel.com");
-        
-        CompletableFuture<WebParserResponse> future = new URLHandler().handleURL(url, freeNovelSynonyms, blockedStringsSet);
+        CompletableFuture<WebParserResponse> future = URLHandler.getInstance().handleURL(url, freeNovelSynonyms, blockedStringsSet);
         future.thenAccept(webParserResponse -> {
-            
+            if (!isAdded()) return;
             getActivity().runOnUiThread(() -> {
+                if (!isAdded()) return;
                 // Hide loading spinner and show text
                 loadingLayout.setVisibility(View.GONE);
                 fullTextEditText.setVisibility(View.VISIBLE);
-                
+
                 saveLocally(url, CURRENT_LINK_FILE_NAME, getContext());
                 currentLink = url;
-                
+
                 nextLink = webParserResponse.next;
                 if (nextLink != null && !nextLink.toString().isEmpty()) {
                     JeanniusLogger.log("Jeannius next link not empty: " + nextLink);
@@ -246,7 +258,7 @@ public class ReaderFragment extends Fragment {
                 } else {
                     JeanniusLogger.log("jeannius!!! next link is empty");
                 }
-                
+
                 previousLink = webParserResponse.prev;
                 if (previousLink != null && !previousLink.toString().isEmpty()) {
                     JeanniusLogger.log("Jeannius previous link not empty: " + previousLink);
@@ -254,7 +266,7 @@ public class ReaderFragment extends Fragment {
                 } else {
                     JeanniusLogger.log("jeannius!!! previous link is empty");
                 }
-                
+
                 titleAndHost = webParserResponse.getTitleAndHost();
                 if (titleAndHost != null && !titleAndHost.isEmpty()) {
                     JeanniusLogger.log("Jeannius title not empty: " + titleAndHost);
@@ -262,22 +274,27 @@ public class ReaderFragment extends Fragment {
                     saveTitleCurrentLink(titleAndHost, currentLink);
                     loadNotesForCurrentNovel(currentLink);
                 } else {
-                    JeanniusLogger.log("jeannius!!! title is empty");
+                    JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
                 }
-                
+
                 tempText = webParserResponse.text;
                 if (tempText != null && tempText.length() > 0) {
                     fullTextEditText.setText(tempText.toString());
-                    // Automatically launch TTS after content loads successfully
-                    launchTtsApp();
+                    if (launchTtsAfterLoad) {
+                        launchTtsAfterLoad = false;
+                        launchTtsApp();
+                    }
                 } else {
+                    launchTtsAfterLoad = false;
                     fullTextEditText.setText("No content found for this URL. Please check the URL or try a different chapter.");
                 }
             });
-            
+
         }).exceptionally(ex -> {
+            if (!isAdded()) return null;
             getActivity().runOnUiThread(() -> {
-                // Hide loading spinner and show error
+                if (!isAdded()) return;
+                launchTtsAfterLoad = false;
                 loadingLayout.setVisibility(View.GONE);
                 fullTextEditText.setVisibility(View.VISIBLE);
                 fullTextEditText.setText("Error loading content: " + ex.getMessage());
@@ -345,12 +362,12 @@ public class ReaderFragment extends Fragment {
         novelMap.put(titleAndHost, currentLink);
         saveLocally(novelMap, NOVEL_MAP_FILE_NAME, getContext());
         
-        // Save to database
-        NovelDatabaseHelper dbHelper = new NovelDatabaseHelper(getContext());
-        Novel novel = dbHelper.getNovelByUrl(currentLink);
+        // Save to database using the existing database helper instance
+        Novel novel = databaseHelper.getNovelByTitle(titleAndHost);
         if (novel == null) {
             novel = new Novel(titleAndHost, currentLink);
         }
+        novel.setUrl(currentLink);  // Always update URL to current reading position
         novel.setLastReadDate(System.currentTimeMillis());
         
         // Extract chapter number from title if possible
@@ -359,13 +376,13 @@ public class ReaderFragment extends Fragment {
             novel.setCurrentChapter(chapter);
         }
         
-        dbHelper.insertOrUpdateNovel(novel);
+        databaseHelper.insertOrUpdateNovel(novel);
         currentNovel = novel;
-        dbHelper.close();
         
         // Backup to cloud after chapter change
         backupToCloudIfSignedIn();
     }
+    
     
     private String extractChapterFromTitle(String title) {
         // Try to extract chapter number from title
@@ -423,7 +440,14 @@ public class ReaderFragment extends Fragment {
     }
     
     private void loadNotesForCurrentNovel(String url) {
-        Novel novel = databaseHelper.getNovelByUrl(url);
+        // Try to find novel by title first, fall back to URL for migration
+        Novel novel = null;
+        if (titleAndHost != null && !titleAndHost.isEmpty()) {
+            novel = databaseHelper.getNovelByTitle(titleAndHost);
+        }
+        if (novel == null) {
+            novel = databaseHelper.getNovelByUrl(url);
+        }
         if (novel != null) {
             currentNovel = novel;
             String notes = novel.getPersonalNotes();
@@ -438,7 +462,7 @@ public class ReaderFragment extends Fragment {
     private void savePersonalNotes() {
         if (currentNovel != null) {
             String notes = personalNotesEditText.getText().toString();
-            databaseHelper.updatePersonalNotes(currentNovel.getUrl(), notes);
+            databaseHelper.updatePersonalNotes(currentNovel.getTitle(), notes);
             currentNovel.setPersonalNotes(notes);
             Toast.makeText(getContext(), "Notes saved", Toast.LENGTH_SHORT).show();
         } else {
@@ -447,45 +471,8 @@ public class ReaderFragment extends Fragment {
     }
     
     private void backupToCloudIfSignedIn() {
-        GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(getContext());
-        if (account != null) {
-            // User is signed in, proceed with backup
-            databaseHelper.backupToCloud(cloudBackupManager, new CloudBackupManager.BackupCallback() {
-                @Override
-                public void onSuccess() {
-                    requireActivity().runOnUiThread(() -> {
-                        Toast.makeText(requireContext(), "Auto backup successful", Toast.LENGTH_SHORT).show();
-                    });
-                }
-                
-                @Override
-                public void onError(String error) {
-                    requireActivity().runOnUiThread(() -> {
-                        Toast.makeText(requireContext(), "Auto backup failed: " + error, Toast.LENGTH_SHORT).show();
-                    });
-                }
-                
-                @Override
-                public void onProgress(String message) {
-                    // Silent progress for automatic backups
-                }
-            });
-        } else {
-            // User not signed in, prompt to sign in
-            showCloudBackupSignInDialog();
-        }
-    }
-    
-    private void showCloudBackupSignInDialog() {
-        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle("Cloud Backup")
-                .setMessage("Sign in to Google Drive to automatically backup your reading progress to the cloud?")
-                .setPositiveButton("Sign In", (dialog, which) -> {
-                    // Navigate to Settings to sign in
-                    ((com.jeannius.lightnovelreader.MainActivityWithBottomNav) requireActivity()).navigateToSettings();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        if (!isAdded()) return;
+        cloudBackupManager.backupToCloudIfSignedIn(databaseHelper, getActivity());
     }
     
     @Override
@@ -493,9 +480,6 @@ public class ReaderFragment extends Fragment {
         if (t1 != null) {
             t1.stop();
             t1.shutdown();
-        }
-        if (cloudBackupManager != null) {
-            cloudBackupManager.shutdown();
         }
         super.onDestroy();
     }

@@ -20,6 +20,7 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
     
     private ActivityMainWithBottomNavBinding binding;
     private BottomNavigationView bottomNavigationView;
+    private boolean isNavigatingProgrammatically = false;
     
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -32,12 +33,7 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
         setSupportActionBar(toolbar);
         
         bottomNavigationView = binding.bottomNavigation;
-        bottomNavigationView.setOnNavigationItemSelectedListener(new BottomNavigationView.OnNavigationItemSelectedListener() {
-            @Override
-            public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-                return handleNavigationItemSelected(item);
-            }
-        });
+        bottomNavigationView.setOnItemSelectedListener(item -> handleNavigationItemSelected(item));
         
         // Set default fragment
         if (savedInstanceState == null) {
@@ -46,6 +42,12 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
     }
     
     private boolean handleNavigationItemSelected(@NonNull MenuItem item) {
+        // Skip handling if we're navigating programmatically to avoid double fragment creation
+        if (isNavigatingProgrammatically) {
+            isNavigatingProgrammatically = false;
+            return true;
+        }
+        
         Fragment fragment = null;
         
         int itemId = item.getItemId();
@@ -68,9 +70,9 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
     }
     
     private void loadFragment(Fragment fragment) {
+        getSupportFragmentManager().popBackStackImmediate(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE);
         FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
         transaction.replace(R.id.fragment_container, fragment);
-        transaction.addToBackStack(null);
         transaction.commit();
     }
     
@@ -78,7 +80,39 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
         bottomNavigationView.setSelectedItemId(R.id.navigation_reader);
     }
     
+    public void navigateToReaderWithUrl(String url) {
+        ReaderFragment readerFragment = new ReaderFragment();
+        Bundle args = new Bundle();
+        args.putString("url", url);
+        readerFragment.setArguments(args);
+
+        // Library→reader is in-section navigation: preserve back stack
+        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
+        transaction.replace(R.id.fragment_container, readerFragment);
+        transaction.addToBackStack(null);
+        transaction.commit();
+
+        isNavigatingProgrammatically = true;
+        bottomNavigationView.setSelectedItemId(R.id.navigation_reader);
+    }
+    
     public void navigateToSettings() {
         bottomNavigationView.setSelectedItemId(R.id.navigation_settings);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (getSupportFragmentManager().getBackStackEntryCount() > 0) {
+            getSupportFragmentManager().popBackStack();
+            // After popping reader→library, reselect the Library tab
+            isNavigatingProgrammatically = true;
+            bottomNavigationView.setSelectedItemId(R.id.navigation_library);
+        } else if (bottomNavigationView.getSelectedItemId() != R.id.navigation_reader) {
+            isNavigatingProgrammatically = false;
+            bottomNavigationView.setSelectedItemId(R.id.navigation_reader);
+        } else {
+            super.onBackPressed();
+        }
     }
 }

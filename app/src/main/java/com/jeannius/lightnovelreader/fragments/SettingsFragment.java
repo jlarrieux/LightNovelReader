@@ -1,7 +1,7 @@
 package com.jeannius.lightnovelreader.fragments;
 
 import android.app.Activity;
-import android.app.ProgressDialog;
+import android.widget.ProgressBar;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -126,8 +126,8 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
         cloudBackupStatus = view.findViewById(R.id.cloud_backup_status);
         
         // Initialize cloud backup manager and database helper
-        cloudBackupManager = new CloudBackupManager(requireContext());
-        databaseHelper = new NovelDatabaseHelper(requireContext());
+        cloudBackupManager = CloudBackupManager.getInstance(requireContext());
+        databaseHelper = NovelDatabaseHelper.getInstance(requireContext());
         
         loadData();
         setupButtonListeners();
@@ -274,11 +274,19 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
     }
     
     private void signInToGoogle() {
+        if (cloudBackupManager.getSignInClient() == null) {
+            Toast.makeText(requireContext(), "Google Play Services not available", Toast.LENGTH_LONG).show();
+            return;
+        }
         Intent signInIntent = cloudBackupManager.getSignInClient().getSignInIntent();
         googleSignInLauncher.launch(signInIntent);
     }
-    
+
     private void signOutFromGoogle() {
+        if (cloudBackupManager.getSignInClient() == null) {
+            Toast.makeText(requireContext(), "Google Play Services not available", Toast.LENGTH_LONG).show();
+            return;
+        }
         cloudBackupManager.getSignInClient().signOut()
                 .addOnCompleteListener(requireActivity(), task -> {
                     isSignedIn = false;
@@ -304,7 +312,9 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
     
     private void checkCloudBackupStatus() {
         databaseHelper.checkCloudBackupExists(cloudBackupManager, (exists, lastModified) -> {
+            if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
+                if (!isAdded()) return;
                 if (exists && lastModified != null) {
                     cloudBackupStatus.setText("Last backup: " + formatBackupTime(lastModified));
                 } else {
@@ -346,39 +356,56 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
         // Ensure drive service is initialized
         cloudBackupManager.initializeDriveService(account);
         
-        ProgressDialog progressDialog = new ProgressDialog(requireContext());
-        progressDialog.setTitle("Backing up to Google Drive");
-        progressDialog.setMessage("Preparing backup...");
-        progressDialog.setCancelable(false);
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(requireContext());
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setPadding(48, 32, 48, 0);
+        ProgressBar progressBar = new ProgressBar(requireContext());
+        progressBar.setIndeterminate(true);
+        TextView progressMessage = new TextView(requireContext());
+        progressMessage.setText("Preparing backup...");
+        progressMessage.setPadding(0, 16, 0, 16);
+        layout.addView(progressBar);
+        layout.addView(progressMessage);
+        AlertDialog progressDialog = new AlertDialog.Builder(requireContext())
+                .setTitle("Backing up to Google Drive")
+                .setView(layout)
+                .setCancelable(false)
+                .create();
         progressDialog.show();
-        
+
         databaseHelper.backupToCloud(cloudBackupManager, new CloudBackupManager.BackupCallback() {
             @Override
             public void onSuccess() {
+                if (!isAdded()) return;
                 requireActivity().runOnUiThread(() -> {
+                    if (!isAdded()) return;
                     progressDialog.dismiss();
                     Toast.makeText(requireContext(), "Backup completed successfully", Toast.LENGTH_SHORT).show();
-                    checkCloudBackupStatus(); // Refresh backup status
+                    checkCloudBackupStatus();
                 });
             }
-            
+
             @Override
             public void onError(String error) {
+                if (!isAdded()) return;
                 requireActivity().runOnUiThread(() -> {
+                    if (!isAdded()) return;
                     progressDialog.dismiss();
                     Toast.makeText(requireContext(), "Backup failed: " + error, Toast.LENGTH_LONG).show();
                 });
             }
-            
+
             @Override
             public void onProgress(String message) {
+                if (!isAdded()) return;
                 requireActivity().runOnUiThread(() -> {
-                    progressDialog.setMessage(message);
+                    if (!isAdded()) return;
+                    progressMessage.setText(message);
                 });
             }
         });
     }
-    
+
     private void showRestoreConfirmation() {
         // Check if Google Sign-In account is available
         GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(getContext());
@@ -399,34 +426,50 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
     }
     
     private void restoreFromCloud() {
-        ProgressDialog progressDialog = new ProgressDialog(requireContext());
-        progressDialog.setTitle("Restoring from Google Drive");
-        progressDialog.setMessage("Downloading backup...");
-        progressDialog.setCancelable(false);
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(requireContext());
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setPadding(48, 32, 48, 0);
+        ProgressBar restoreProgressBar = new ProgressBar(requireContext());
+        restoreProgressBar.setIndeterminate(true);
+        TextView restoreMessage = new TextView(requireContext());
+        restoreMessage.setText("Downloading backup...");
+        restoreMessage.setPadding(0, 16, 0, 16);
+        layout.addView(restoreProgressBar);
+        layout.addView(restoreMessage);
+        AlertDialog progressDialog = new AlertDialog.Builder(requireContext())
+                .setTitle("Restoring from Google Drive")
+                .setView(layout)
+                .setCancelable(false)
+                .create();
         progressDialog.show();
-        
+
         databaseHelper.restoreFromCloud(cloudBackupManager, new CloudBackupManager.BackupCallback() {
             @Override
             public void onSuccess() {
+                if (!isAdded()) return;
                 requireActivity().runOnUiThread(() -> {
+                    if (!isAdded()) return;
                     progressDialog.dismiss();
                     Toast.makeText(requireContext(), "Restore completed successfully", Toast.LENGTH_SHORT).show();
-                    // Optionally refresh the UI or notify other fragments
                 });
             }
-            
+
             @Override
             public void onError(String error) {
+                if (!isAdded()) return;
                 requireActivity().runOnUiThread(() -> {
+                    if (!isAdded()) return;
                     progressDialog.dismiss();
                     Toast.makeText(requireContext(), "Restore failed: " + error, Toast.LENGTH_LONG).show();
                 });
             }
-            
+
             @Override
             public void onProgress(String message) {
+                if (!isAdded()) return;
                 requireActivity().runOnUiThread(() -> {
-                    progressDialog.setMessage(message);
+                    if (!isAdded()) return;
+                    restoreMessage.setText(message);
                 });
             }
         });
@@ -435,11 +478,5 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (cloudBackupManager != null) {
-            cloudBackupManager.shutdown();
-        }
-        if (databaseHelper != null) {
-            databaseHelper.close();
-        }
     }
 }
