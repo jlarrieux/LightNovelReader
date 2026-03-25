@@ -10,6 +10,13 @@ TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purp
 - **WHEN** `URLHandler.handleURL()` is called 10 times
 - **THEN** all 10 calls use the same `OkHttpClient` instance
 
+### Requirement: URLHandler singleton reset hook for test isolation
+`URLHandler` SHALL expose a `@VisibleForTesting static void resetForTesting()` method that nulls the static `OkHttpClient` instance. This method MUST NOT be called in production code.
+
+#### Scenario: URLHandler reset returns fresh client
+- **WHEN** `URLHandler.resetForTesting()` is called followed by a request
+- **THEN** a new `OkHttpClient` instance is created for subsequent requests
+
 ### Requirement: Debug HTML logging removed
 The `System.out.println(doc)` call that logs the full parsed HTML document to stdout SHALL be deleted.
 

@@ -40,6 +40,7 @@ import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
 import java.net.URL;
 import java.util.HashMap;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -51,6 +52,10 @@ public class ReaderFragment extends Fragment {
     private static final String CURRENT_LINK_FILE_NAME = "currentLinkFileName";
     private static final String NEXT_LINK_FILE_NAME = "nextLinkFileName";
     private static final String PREVIOUS_LINK_FILE_NAME = "previousLinkFileName";
+    private static final String READER_CONTENT_CACHE = "readerContentCache";
+    private static final String STATE_CURRENT_LINK = "state_current_link";
+    private static final String STATE_NEXT_LINK = "state_next_link";
+    private static final String STATE_PREVIOUS_LINK = "state_previous_link";
     private static final String NOVEL_MAP_FILE_NAME = "novelMapFileName";
     private static final String FREE_WEB_NOVEL_SYNONYMS = "freeWebNovelSynonyms";
     private static final String BLOCKED_STRINGS = "blockedStrings";
@@ -83,6 +88,8 @@ public class ReaderFragment extends Fragment {
     private Novel currentNovel;
     private CloudBackupManager cloudBackupManager;
     private boolean launchTtsAfterLoad = false;
+    @androidx.annotation.VisibleForTesting
+    public CompletableFuture<WebParserResponse> testFuture;
     
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -115,23 +122,73 @@ public class ReaderFragment extends Fragment {
         setupClickListeners();
         loadSavedData();
         
-        // Check if URL was passed from another fragment - this takes priority over saved data
-        Bundle args = getArguments();
-        if (args != null && args.containsKey("url")) {
-            String url = args.getString("url");
-            JeanniusLogger.log("ReaderFragment: Setting URL from arguments: " + url);
-            urlEditText.setText(url);
-            // Clear the current text to ensure fresh content loads
-            fullTextEditText.setText("");
-            // Load the content automatically when navigating from library
-            loadNovelContent();
-        } else {
-            JeanniusLogger.log("ReaderFragment: No URL argument found, using saved data");
+        // Only auto-load on fresh navigation, not on restore
+        if (savedInstanceState == null) {
+            Bundle args = getArguments();
+            if (args != null && args.containsKey("url")) {
+                String url = args.getString("url");
+                JeanniusLogger.log("ReaderFragment: Setting URL from arguments: " + url);
+                urlEditText.setText(url);
+                fullTextEditText.setText("");
+                loadNovelContent();
+            } else {
+                JeanniusLogger.log("ReaderFragment: No URL argument found, using saved data");
+            }
         }
+        // If savedInstanceState != null, onViewStateRestored() handles restoration
         
         return view;
     }
-    
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_CURRENT_LINK, currentLink);
+        outState.putString(STATE_NEXT_LINK, nextLink);
+        outState.putString(STATE_PREVIOUS_LINK, previousLink);
+        if (tempText != null && tempText.length() > 0 && getContext() != null) {
+            saveLocally(tempText.toString(), READER_CONTENT_CACHE, getContext());
+        }
+    }
+
+    @Override
+    public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
+        super.onViewStateRestored(savedInstanceState);
+        if (savedInstanceState != null) {
+            currentLink = savedInstanceState.getString(STATE_CURRENT_LINK, "");
+            nextLink = savedInstanceState.getString(STATE_NEXT_LINK, "");
+            previousLink = savedInstanceState.getString(STATE_PREVIOUS_LINK, "");
+
+            if (getContext() != null) {
+                String cachedContent = loadFromLocal(READER_CONTENT_CACHE, getContext());
+                if (!cachedContent.isEmpty()) {
+                    tempText = new StringBuffer(cachedContent);
+                    fullTextEditText.setText(cachedContent);
+                }
+            }
+
+            if (!currentLink.isEmpty()) {
+                urlEditText.setText(currentLink);
+                nextButton.setEnabled(!nextLink.isEmpty());
+                previousButton.setEnabled(!previousLink.isEmpty());
+
+                // Rebind titleAndHost and currentNovel from database for notes functionality
+                if (getContext() != null) {
+                    try {
+                        Novel novel = databaseHelper.getNovelByUrl(currentLink);
+                        if (novel != null) {
+                            currentNovel = novel;
+                            URL url = new URL(currentLink);
+                            titleAndHost = novel.getTitle() + " - " + url.getHost();
+                        }
+                    } catch (Exception e) {
+                        JeanniusLogger.log("ReaderFragment: Error rebinding novel on restore: " + e.getMessage());
+                    }
+                }
+            }
+        }
+    }
+
     private void initializeViews(View view) {
         urlEditText = view.findViewById(R.id.url);
         fullTextEditText = view.findViewById(R.id.fullText);
@@ -225,10 +282,12 @@ public class ReaderFragment extends Fragment {
     private void loadNovelContent() {
         String url = urlEditText.getText().toString();
         if (url.isEmpty()) {
+            launchTtsAfterLoad = false;
             toastUser("URL cannot be empty");
             return;
         }
         if (!isValidURL(url)) {
+            launchTtsAfterLoad = false;
             JeanniusLogger.log("NOT VALID", url);
             toastUser(String.format("%s is not a valid URL", url));
             return;
@@ -239,7 +298,9 @@ public class ReaderFragment extends Fragment {
         fullTextEditText.setVisibility(View.GONE);
         loadingText.setText("Loading novel content...");
         
-        CompletableFuture<WebParserResponse> future = URLHandler.getInstance().handleURL(url, freeNovelSynonyms, blockedStringsSet);
+        CompletableFuture<WebParserResponse> future = testFuture != null
+                ? testFuture
+                : URLHandler.getInstance().handleURL(url, freeNovelSynonyms, blockedStringsSet);
         future.thenAccept(webParserResponse -> {
             if (!isAdded()) return;
             getActivity().runOnUiThread(() -> {
@@ -280,6 +341,10 @@ public class ReaderFragment extends Fragment {
                 tempText = webParserResponse.text;
                 if (tempText != null && tempText.length() > 0) {
                     fullTextEditText.setText(tempText.toString());
+                    // Cache rendered content for state restoration
+                    if (getContext() != null) {
+                        saveLocally(tempText.toString(), READER_CONTENT_CACHE, getContext());
+                    }
                     if (launchTtsAfterLoad) {
                         launchTtsAfterLoad = false;
                         launchTtsApp();

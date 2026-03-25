@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import androidx.annotation.VisibleForTesting;
 
 public class CloudBackupManager {
     private static final String TAG = "CloudBackupManager";
@@ -51,6 +52,33 @@ public class CloudBackupManager {
         return instance;
     }
 
+    @VisibleForTesting
+    public static void resetForTesting() {
+        if (instance != null && instance.executor != null) {
+            instance.executor.shutdownNow();
+        }
+        instance = null;
+    }
+
+    @VisibleForTesting
+    public static void resetSignInPromptForTesting() {
+        signInPromptShown = false;
+    }
+
+    @VisibleForTesting
+    public void setGoogleSignInClientForTesting(GoogleSignInClient client) {
+        this.googleSignInClient = client;
+    }
+
+    @VisibleForTesting
+    public Boolean testAccountOverride;
+
+    @VisibleForTesting
+    public boolean isSignedInForBackup() {
+        if (testAccountOverride != null) return testAccountOverride;
+        return GoogleSignIn.getLastSignedInAccount(context) != null;
+    }
+
     private CloudBackupManager(Context context) {
         this.context = context;
         this.executor = Executors.newSingleThreadExecutor();
@@ -60,8 +88,9 @@ public class CloudBackupManager {
     }
 
     public void backupToCloudIfSignedIn(NovelDatabaseHelper databaseHelper, android.app.Activity activity) {
-        GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account != null) {
+        if (isSignedInForBackup()) {
+            GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
+            if (account == null) return;
             databaseHelper.backupToCloud(this, new BackupCallback() {
                 @Override
                 public void onSuccess() {

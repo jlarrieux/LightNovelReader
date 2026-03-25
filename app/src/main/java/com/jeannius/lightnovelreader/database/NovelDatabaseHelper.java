@@ -12,6 +12,7 @@ import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import androidx.annotation.VisibleForTesting;
 
 public class NovelDatabaseHelper extends SQLiteOpenHelper {
 
@@ -26,6 +27,11 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             instance = new NovelDatabaseHelper(context.getApplicationContext());
         }
         return instance;
+    }
+
+    @VisibleForTesting
+    public static void resetForTesting() {
+        instance = null;
     }
 
     // Table name
@@ -55,6 +61,12 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
     
     public NovelDatabaseHelper(Context context) {
         super(context, DATABASE_NAME, null, DATABASE_VERSION);
+        this.context = context;
+    }
+
+    @VisibleForTesting
+    public NovelDatabaseHelper(Context context, String databaseName) {
+        super(context, databaseName, null, DATABASE_VERSION);
         this.context = context;
     }
     

@@ -28,14 +28,27 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import androidx.annotation.VisibleForTesting;
 
 public class URLHandler {
 
-    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build();
+    private static OkHttpClient client;
+
+    private static synchronized OkHttpClient getClient() {
+        if (client == null) {
+            client = new OkHttpClient.Builder()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .writeTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .build();
+        }
+        return client;
+    }
+
+    @VisibleForTesting
+    public static void resetForTesting() {
+        client = null;
+    }
 
     private static final URLHandler INSTANCE = new URLHandler();
 
@@ -48,7 +61,7 @@ public class URLHandler {
 
         CompletableFuture<WebParserResponse> future = new CompletableFuture<>();
 
-        CLIENT.newCall(request).enqueue(new Callback() {
+        getClient().newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
                 future.completeExceptionally(e);
@@ -64,38 +77,7 @@ public class URLHandler {
                     doc.select("script").remove();
 
                     String host = getUrlHost(url);
-                    WebParser webParser;
-                    switch(host) {
-                        case WebParser.LIGHT_NOVEL_READER:
-                        case WebParser.LIGHT_NOVEL_READER2:
-                            webParser = new LightNovelReaderWebParser(host, blockedStrings);
-                            break;
-                        case WebParser.ROYAL_ROAD:
-                            webParser = new RoyalRoadWebParser(host, blockedStrings);
-                            break;
-                        case WebParser.MLT_READER:
-                            webParser = new MTLReaderWebParser(host, blockedStrings);
-                            break;
-                        case WebParser.NOVEL_TOP:
-                            webParser = new NovelTopWebParser(host, blockedStrings);
-                            break;
-                        case WebParser.INFINITE_TRANSLATIONS:
-                            webParser = new InfiniteNovelTranslationWebParser(host, blockedStrings);
-                            break;
-                        case WebParser.EUROPA_IS_A_COOL_M0ON:
-                            webParser = new EuropaIsACoolMoon(host, blockedStrings);
-                            break;
-                        case WebParser.FREE_WEBNOVEL:
-                            webParser = new FreeWebNovel(host, blockedStrings);
-                            break;
-                        default:
-                            if(freeWebNovelSynonyms.contains(host)){
-                                webParser = new FreeWebNovel(host, blockedStrings);
-                                break;
-                            }
-                            String message = String.format("No Jeannius parser found for url: %s",host);
-                            throw new Exception(message);
-                    }
+                    WebParser webParser = selectParser(host, freeWebNovelSynonyms, blockedStrings);
                     String nextLink = webParser.getNextLink(doc);
 
                     String previousLink = webParser.getPreviousLink(doc);
@@ -117,6 +99,33 @@ public class URLHandler {
         return future;
     }
 
+
+    @VisibleForTesting
+    public static WebParser selectParser(String host, Set<String> freeWebNovelSynonyms, Set<String> blockedStrings) throws Exception {
+        switch(host) {
+            case WebParser.LIGHT_NOVEL_READER:
+            case WebParser.LIGHT_NOVEL_READER2:
+                return new LightNovelReaderWebParser(host, blockedStrings);
+            case WebParser.ROYAL_ROAD:
+                return new RoyalRoadWebParser(host, blockedStrings);
+            case WebParser.MLT_READER:
+                return new MTLReaderWebParser(host, blockedStrings);
+            case WebParser.NOVEL_TOP:
+                return new NovelTopWebParser(host, blockedStrings);
+            case WebParser.INFINITE_TRANSLATIONS:
+                return new InfiniteNovelTranslationWebParser(host, blockedStrings);
+            case WebParser.EUROPA_IS_A_COOL_M0ON:
+                return new EuropaIsACoolMoon(host, blockedStrings);
+            case WebParser.FREE_WEBNOVEL:
+                return new FreeWebNovel(host, blockedStrings);
+            default:
+                if(freeWebNovelSynonyms.contains(host)){
+                    return new FreeWebNovel(host, blockedStrings);
+                }
+                String message = String.format("No Jeannius parser found for url: %s", host);
+                throw new Exception(message);
+        }
+    }
 
     private String getUrlHost(String red){
         try {

@@ -63,10 +63,15 @@ public class SaverLoaderUtils {
                  InputStreamReader inputStreamReader = new InputStreamReader(fis, StandardCharsets.UTF_8);
                  BufferedReader reader = new BufferedReader(inputStreamReader)
             ) {
-                String line = reader.readLine();
+                String line;
                 StringBuffer stringBuffer = new StringBuffer();
-                if(line != null) {
+                boolean first = true;
+                while ((line = reader.readLine()) != null) {
+                    if (!first) {
+                        stringBuffer.append("\n");
+                    }
                     stringBuffer.append(line);
+                    first = false;
                 }
                 String content = stringBuffer.toString();
                 // Log only length to avoid large string issues
