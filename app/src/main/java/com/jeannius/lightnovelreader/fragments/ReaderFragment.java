@@ -130,6 +130,7 @@ public class ReaderFragment extends Fragment {
                 JeanniusLogger.log("ReaderFragment: Setting URL from arguments: " + url);
                 urlEditText.setText(url);
                 fullTextEditText.setText("");
+                launchTtsAfterLoad = true;
                 loadNovelContent();
             } else {
                 JeanniusLogger.log("ReaderFragment: No URL argument found, using saved data");
