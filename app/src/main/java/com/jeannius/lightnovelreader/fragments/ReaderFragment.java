@@ -36,8 +36,11 @@ import com.jeannius.lightnovelreader.model.Novel;
 import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.jeannius.lightnovelreader.tts.TtsJobClient;
+import com.jeannius.lightnovelreader.tts.TtsProviderManager;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
+import java.io.File;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.List;
@@ -88,6 +91,7 @@ public class ReaderFragment extends Fragment {
     private Novel currentNovel;
     private CloudBackupManager cloudBackupManager;
     private boolean launchTtsAfterLoad = false;
+    private TtsProviderManager ttsProviderManager;
     @androidx.annotation.VisibleForTesting
     public CompletableFuture<WebParserResponse> testFuture;
     
@@ -97,6 +101,7 @@ public class ReaderFragment extends Fragment {
         
         databaseHelper = NovelDatabaseHelper.getInstance(getContext());
         cloudBackupManager = CloudBackupManager.getInstance(getContext());
+        ttsProviderManager = new TtsProviderManager(getContext());
         
         // Initialize drive service if user is signed in
         GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(getContext());
@@ -222,7 +227,7 @@ public class ReaderFragment extends Fragment {
             @Override
             public void onClick(View view) {
                 if (tempText != null && tempText.length() > 0) {
-                    launchTtsApp();
+                    initiateTtsProviderFlow();
                 } else {
                     tempText = null;
                     fullTextEditText.setText("");
@@ -348,7 +353,7 @@ public class ReaderFragment extends Fragment {
                     }
                     if (launchTtsAfterLoad) {
                         launchTtsAfterLoad = false;
-                        launchTtsApp();
+                        initiateTtsProviderFlow();
                     }
                 } else {
                     launchTtsAfterLoad = false;
@@ -370,6 +375,67 @@ public class ReaderFragment extends Fragment {
         });
     }
     
+    private void initiateTtsProviderFlow() {
+        if (tempText == null || tempText.length() == 0) {
+            toastUser("Please wait for content to load, then try again");
+            return;
+        }
+        TtsProviderManager.ProviderCallback callback = new TtsProviderManager.ProviderCallback() {
+            @Override
+            public void onS1MiniSelected() {
+                TtsJobClient client = TtsJobClient.getInstance(getContext());
+                client.checkHealth().thenAcceptAsync(available -> {
+                    if (!isAdded()) return;
+                    if (available) {
+                        String chapterUrl = currentLink;
+                        String text = tempText.toString();
+                        client.submitAndPoll(text, chapterUrl).thenAcceptAsync(file -> {
+                            if (!isAdded()) return;
+                            toastUser("TTS audio ready: " + file.getName());
+                        }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
+                        .exceptionally(ex -> {
+                            if (isAdded()) {
+                                requireActivity().runOnUiThread(() ->
+                                    ttsProviderManager.suggestFallback(requireContext(),
+                                            ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage(),
+                                            new TtsProviderManager.ProviderCallback() {
+                                                @Override public void onS1MiniSelected() {}
+                                                @Override public void onVoiceAloudSelected() { launchTtsApp(); }
+                                            }));
+                            }
+                            return null;
+                        });
+                    } else {
+                        ttsProviderManager.suggestFallback(requireContext(),
+                                "S1-mini is unavailable",
+                                new TtsProviderManager.ProviderCallback() {
+                                    @Override public void onS1MiniSelected() {}
+                                    @Override public void onVoiceAloudSelected() { launchTtsApp(); }
+                                });
+                    }
+                }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
+                .exceptionally(ex -> {
+                    if (isAdded()) {
+                        requireActivity().runOnUiThread(() ->
+                            ttsProviderManager.suggestFallback(requireContext(),
+                                    "Server unreachable",
+                                    new TtsProviderManager.ProviderCallback() {
+                                        @Override public void onS1MiniSelected() {}
+                                        @Override public void onVoiceAloudSelected() { launchTtsApp(); }
+                                    }));
+                    }
+                    return null;
+                });
+            }
+
+            @Override
+            public void onVoiceAloudSelected() {
+                launchTtsApp();
+            }
+        };
+        ttsProviderManager.resolveProvider(requireContext(), callback);
+    }
+
     private void launchTtsApp() {
         if (tempText == null || tempText.length() == 0) {
             toastUser("Please wait for content to load, then try again");
@@ -398,16 +464,18 @@ public class ReaderFragment extends Fragment {
         if (nextLink == null || nextLink.length() == 0) {
             toastUser("No next link");
         } else {
+            TtsJobClient.getInstance(requireContext()).cancelAll();
             urlEditText.setText(nextLink);
             JeanniusLogger.log("nextLink", nextLink);
             loadNovelContent();
         }
     }
-    
+
     private void executePrevious() {
         if (previousLink == null || previousLink.length() == 0) {
             toastUser("No previous link");
         } else {
+            TtsJobClient.getInstance(requireContext()).cancelAll();
             urlEditText.setText(previousLink);
             JeanniusLogger.log("previousLink", previousLink);
             loadNovelContent();
@@ -541,6 +609,12 @@ public class ReaderFragment extends Fragment {
         cloudBackupManager.backupToCloudIfSignedIn(databaseHelper, getActivity());
     }
     
+    @Override
+    public void onDestroyView() {
+        TtsJobClient.getInstance(requireContext()).cancelAll();
+        super.onDestroyView();
+    }
+
     @Override
     public void onDestroy() {
         if (t1 != null) {

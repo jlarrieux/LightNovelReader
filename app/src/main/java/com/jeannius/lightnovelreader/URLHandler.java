@@ -34,7 +34,7 @@ public class URLHandler {
 
     private static OkHttpClient client;
 
-    private static synchronized OkHttpClient getClient() {
+    public static synchronized OkHttpClient getClient() {
         if (client == null) {
             client = new OkHttpClient.Builder()
                     .connectTimeout(10, TimeUnit.SECONDS)

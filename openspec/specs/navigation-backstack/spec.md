@@ -1,7 +1,7 @@
 # navigation-backstack Specification
 
 ## Purpose
-TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purpose after archive.
+Defines requirements for Android navigation back stack behavior, ensuring bottom nav tab switches and fragment transitions produce predictable, user-expected navigation history.
 ## Requirements
 ### Requirement: Bottom nav tab switches do not add to back stack
 Fragment transactions triggered by bottom navigation tab selection SHALL NOT call `addToBackStack()`. Tab switches MUST replace the current fragment without creating back stack entries.

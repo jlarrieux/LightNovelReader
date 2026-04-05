@@ -1,7 +1,7 @@
 # google-auth-safety Specification
 
 ## Purpose
-TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purpose after archive.
+Defines requirements for Google Sign-In and Drive API safety, ensuring null-checked client usage, graceful auth failure handling, and safe credential lifecycle management.
 ## Requirements
 ### Requirement: Sign-in client null-checked before use
 All call sites of `CloudBackupManager.getSignInClient()` SHALL check for null return before invoking methods on the client. If null, the app MUST show a Toast "Google Play Services not available" and skip the sign-in/sign-out action.

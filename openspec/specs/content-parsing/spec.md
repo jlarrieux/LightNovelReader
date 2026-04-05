@@ -1,7 +1,7 @@
 # content-parsing Specification
 
 ## Purpose
-TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purpose after archive.
+Defines requirements for web parser content extraction, ensuring graceful handling of malformed HTML, empty elements, and site-specific parsing edge cases across supported novel websites.
 ## Requirements
 ### Requirement: WebParser handles empty element list gracefully
 `WebParser.handleParsing()` SHALL check if the element list is empty before accessing index 0. If empty, it MUST return a user-facing error message ("Content not found — site layout may have changed") instead of throwing `IndexOutOfBoundsException`.

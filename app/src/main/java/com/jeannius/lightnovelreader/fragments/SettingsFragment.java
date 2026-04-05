@@ -32,6 +32,8 @@ import com.jeannius.lightnovelreader.Interface.OnFreeWebNovelSynonymSetUpdatedLi
 import com.jeannius.lightnovelreader.R;
 import com.jeannius.lightnovelreader.SaverLoaderUtils;
 import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
+import com.jeannius.lightnovelreader.tts.TtsProviderManager;
+import com.jeannius.lightnovelreader.tts.TtsServerConfig;
 import com.jeannius.lightnovelreader.utils.BackupHelper;
 import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 
@@ -99,6 +101,8 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
     private Button restoreFromCloudButton;
     private Button signInGoogleButton;
     private TextView cloudBackupStatus;
+    private Button ttsProviderButton;
+    private Button ttsServerUrlButton;
     
     private Set<String> freeNovelSynonyms = new HashSet<>();
     private Set<String> blockedStringsSet = new HashSet<>();
@@ -124,13 +128,16 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
         restoreFromCloudButton = view.findViewById(R.id.restore_from_cloud_button);
         signInGoogleButton = view.findViewById(R.id.sign_in_google_button);
         cloudBackupStatus = view.findViewById(R.id.cloud_backup_status);
-        
+        ttsProviderButton = view.findViewById(R.id.tts_provider_button);
+        ttsServerUrlButton = view.findViewById(R.id.tts_server_url_button);
+
         // Initialize cloud backup manager and database helper
         cloudBackupManager = CloudBackupManager.getInstance(requireContext());
         databaseHelper = NovelDatabaseHelper.getInstance(requireContext());
         
         loadData();
         setupButtonListeners();
+        setupTtsSettings();
         checkGoogleSignInStatus();
         
         return view;
@@ -175,6 +182,66 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
         });
     }
     
+    private void setupTtsSettings() {
+        TtsProviderManager providerManager = new TtsProviderManager(requireContext());
+        TtsServerConfig serverConfig = TtsServerConfig.getInstance(requireContext());
+
+        updateTtsProviderButtonText(providerManager.getPreferredProvider());
+        ttsServerUrlButton.setText("TTS Server URL: " + serverConfig.getBaseUrl());
+
+        ttsProviderButton.setOnClickListener(v -> {
+            String[] options = {"S1-mini Server", "Voice Aloud Reader", "Always Ask"};
+            String[] values = {TtsProviderManager.PROVIDER_S1_MINI, TtsProviderManager.PROVIDER_VOICE_ALOUD, TtsProviderManager.PROVIDER_ALWAYS_ASK};
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("TTS Provider")
+                    .setItems(options, (dialog, which) -> {
+                        providerManager.setPreferredProvider(values[which]);
+                        updateTtsProviderButtonText(values[which]);
+                    })
+                    .show();
+        });
+
+        ttsServerUrlButton.setOnClickListener(v -> {
+            android.widget.EditText input = new android.widget.EditText(requireContext());
+            input.setText(serverConfig.getBaseUrl());
+            input.setSelectAllOnFocus(true);
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("TTS Server URL")
+                    .setView(input)
+                    .setPositiveButton("Save", (dialog, which) -> {
+                        String urlInput = input.getText().toString();
+                        java.util.concurrent.CompletableFuture.supplyAsync(() -> serverConfig.validateAndSave(urlInput))
+                                .thenAcceptAsync(error -> {
+                                    if (!isAdded()) return;
+                                    if (error != null) {
+                                        Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
+                                    } else {
+                                        ttsServerUrlButton.setText("TTS Server URL: " + serverConfig.getBaseUrl());
+                                        Toast.makeText(requireContext(), "Server URL saved", Toast.LENGTH_SHORT).show();
+                                    }
+                                }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()));
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+    }
+
+    private void updateTtsProviderButtonText(String provider) {
+        String label;
+        switch (provider) {
+            case TtsProviderManager.PROVIDER_S1_MINI:
+                label = "S1-mini Server";
+                break;
+            case TtsProviderManager.PROVIDER_VOICE_ALOUD:
+                label = "Voice Aloud Reader";
+                break;
+            default:
+                label = "Always Ask";
+                break;
+        }
+        ttsProviderButton.setText("TTS Provider: " + label);
+    }
+
     private void showBlockedStrings() {
         DialogFragment dialogFragment = new BlockedStringDialogFragment(BLOCKED_STRINGS, this, "Blocked Strings");
         dialogFragment.show(getParentFragmentManager(), "BlockedStrings");

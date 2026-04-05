@@ -1,7 +1,7 @@
 # fragment-lifecycle-safety Specification
 
 ## Purpose
-TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purpose after archive.
+Defines requirements for safe fragment lifecycle handling, ensuring async callbacks, state restoration, and view references guard against detached fragments and null contexts.
 ## Requirements
 ### Requirement: Async callbacks guard against detached fragments
 All `CompletableFuture` callbacks and `runOnUiThread` calls in ReaderFragment, NovelListFragment, and SettingsFragment SHALL check `isAdded()` before calling `getActivity()`. If the fragment is not added, the callback MUST return silently without performing UI updates.

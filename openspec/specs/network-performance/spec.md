@@ -1,7 +1,7 @@
 # network-performance Specification
 
 ## Purpose
-TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purpose after archive.
+Defines requirements for network client performance and resource management, including OkHttpClient singleton usage, connection pooling, and timeout configuration.
 ## Requirements
 ### Requirement: OkHttpClient is a singleton
 `URLHandler` SHALL use a single static `OkHttpClient` instance for all HTTP requests. The client MUST NOT be recreated per request.

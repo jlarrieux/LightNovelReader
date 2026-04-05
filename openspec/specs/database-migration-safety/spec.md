@@ -1,7 +1,7 @@
 # database-migration-safety Specification
 
 ## Purpose
-TBD - created by archiving change comprehensive-bug-fix-and-cleanup. Update Purpose after archive.
+Defines requirements for SQLite database schema migration safety, ensuring version upgrades handle data integrity edge cases (duplicates, nulls, type mismatches) without data loss.
 ## Requirements
 ### Requirement: DB v4 migration handles duplicate last_read_date values
 The migration from v3 to v4 (title-as-unique-key) SHALL use `MIN(ROWID)` as a tiebreaker when multiple rows for the same title share the same `MAX(last_read_date)`. The `INSERT...SELECT` query MUST produce exactly one row per title, preventing UNIQUE constraint violations.
