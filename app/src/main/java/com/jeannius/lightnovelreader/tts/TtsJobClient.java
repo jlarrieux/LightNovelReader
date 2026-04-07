@@ -64,6 +64,7 @@ public class TtsJobClient {
     private final TtsServerConfig serverConfig;
     private final File cacheDir;
     private final File pendingCancelsFile;
+    private final TtsOfflineQueue offlineQueue;
     private final CopyOnWriteArrayList<CompletableFuture<?>> activeFutures = new CopyOnWriteArrayList<>();
     private final Set<String> activeJobIds = java.util.Collections.synchronizedSet(new HashSet<>());
 
@@ -75,6 +76,7 @@ public class TtsJobClient {
         this.cacheDir = new File(context.getCacheDir(), "tts_audio");
         this.cacheDir.mkdirs();
         this.pendingCancelsFile = new File(context.getCacheDir(), PENDING_CANCELS_FILE);
+        this.offlineQueue = new TtsOfflineQueue(context, pollExecutor, httpClient);
         reconcilePendingCancels();
     }
 
@@ -83,6 +85,18 @@ public class TtsJobClient {
             instance = new TtsJobClient(context);
         }
         return instance;
+    }
+
+    public void startOfflineQueue(Context context) {
+        offlineQueue.start(context);
+    }
+
+    public void shutdownOfflineQueue() {
+        offlineQueue.shutdown();
+    }
+
+    public TtsOfflineQueue getOfflineQueue() {
+        return offlineQueue;
     }
 
     public CompletableFuture<Boolean> checkHealth() {
@@ -159,7 +173,7 @@ public class TtsJobClient {
                     }
                 }
             } catch (Exception e) {
-                future.completeExceptionally(new TtsJobException("Submit failed: " + e.getMessage()));
+                future.completeExceptionally(new TtsJobException("Submit failed: " + e.getMessage(), e));
             }
         });
         trackFuture(future);
@@ -353,6 +367,12 @@ public class TtsJobClient {
 
     public CompletableFuture<File> submitAndPoll(String text, String chapterUrl) {
         String idempotencyKey = buildIdempotencyKey(chapterUrl, text, VOICE);
+
+        if (offlineQueue.getConnectivityState() !=
+                TtsOfflineQueue.ConnectivityState.CONNECTED) {
+            return enqueueOffline(chapterUrl, text, idempotencyKey);
+        }
+
         return submitJob(text, chapterUrl)
                 .thenCompose(job -> {
                     activeJobIds.add(job.getJobId());
@@ -374,7 +394,58 @@ public class TtsJobClient {
                                 failed.completeExceptionally(new TtsJobException(error));
                                 return failed;
                             });
+                })
+                .exceptionally(ex -> {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    Throwable rootCause = cause.getCause();
+                    boolean isConnectivityError =
+                            cause instanceof java.net.SocketException ||
+                            cause instanceof java.net.UnknownHostException ||
+                            cause instanceof java.net.SocketTimeoutException ||
+                            (rootCause instanceof java.net.SocketException) ||
+                            (rootCause instanceof java.net.UnknownHostException) ||
+                            (rootCause instanceof java.net.SocketTimeoutException);
+                    if (isConnectivityError) {
+                        TtsOfflineQueue.EnqueueResult result = offlineQueue.enqueue(
+                                chapterUrl, text, VOICE, idempotencyKey);
+                        offlineQueue.notifySubmitFailed();
+                        switch (result) {
+                            case SUCCESS:
+                                throw new java.util.concurrent.CompletionException(
+                                        new TtsOfflineEnqueuedException());
+                            case QUEUE_FULL:
+                                throw new java.util.concurrent.CompletionException(
+                                        new TtsQueueFullException());
+                            default:
+                                throw new java.util.concurrent.CompletionException(
+                                        new IOException("Queue write failed"));
+                        }
+                    }
+                    throw (ex instanceof RuntimeException) ?
+                            (RuntimeException) ex :
+                            new java.util.concurrent.CompletionException(ex);
                 });
+    }
+
+    private CompletableFuture<File> enqueueOffline(String chapterUrl, String text,
+                                                    String idempotencyKey) {
+        TtsOfflineQueue.EnqueueResult result = offlineQueue.enqueue(
+                chapterUrl, text, VOICE, idempotencyKey);
+        CompletableFuture<File> future = new CompletableFuture<>();
+        switch (result) {
+            case SUCCESS:
+                future.completeExceptionally(new TtsOfflineEnqueuedException());
+                break;
+            case QUEUE_FULL:
+                future.completeExceptionally(new TtsQueueFullException());
+                break;
+            case EXPIRED_ENTRY:
+            case IO_ERROR:
+            default:
+                future.completeExceptionally(new IOException("Queue write failed"));
+                break;
+        }
+        return future;
     }
 
     public void cancelJob(String jobId) {
@@ -558,9 +629,18 @@ public class TtsJobClient {
 
     public static class TtsJobException extends Exception {
         public TtsJobException(String message) { super(message); }
+        public TtsJobException(String message, Throwable cause) { super(message, cause); }
     }
 
     public static class TtsTextTooLargeException extends TtsJobException {
         public TtsTextTooLargeException(String message) { super(message); }
+    }
+
+    public static class TtsOfflineEnqueuedException extends TtsJobException {
+        public TtsOfflineEnqueuedException() { super("Queued for offline playback"); }
+    }
+
+    public static class TtsQueueFullException extends TtsJobException {
+        public TtsQueueFullException() { super("Queue full"); }
     }
 }

@@ -37,6 +37,7 @@ import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.jeannius.lightnovelreader.tts.TtsJobClient;
+import com.jeannius.lightnovelreader.tts.TtsOfflineQueue;
 import com.jeannius.lightnovelreader.tts.TtsProviderManager;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
@@ -92,6 +93,7 @@ public class ReaderFragment extends Fragment {
     private CloudBackupManager cloudBackupManager;
     private boolean launchTtsAfterLoad = false;
     private TtsProviderManager ttsProviderManager;
+    private TtsOfflineQueue.StateListener stateListener;
     @androidx.annotation.VisibleForTesting
     public CompletableFuture<WebParserResponse> testFuture;
     
@@ -126,7 +128,7 @@ public class ReaderFragment extends Fragment {
         initializeTts();
         setupClickListeners();
         loadSavedData();
-        
+
         // Only auto-load on fresh navigation, not on restore
         if (savedInstanceState == null) {
             Bundle args = getArguments();
@@ -144,6 +146,34 @@ public class ReaderFragment extends Fragment {
         // If savedInstanceState != null, onViewStateRestored() handles restoration
         
         return view;
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
+        // Set currentLink from args before state bootstrap so it uses the correct chapter
+        if (savedInstanceState == null) {
+            Bundle args = getArguments();
+            if (args != null && args.containsKey("url")) {
+                currentLink = args.getString("url");
+            }
+        }
+
+        TtsJobClient client = TtsJobClient.getInstance(requireContext());
+        client.startOfflineQueue(requireContext());
+        stateListener = (chapterUrl, state) -> {
+            if (!isAdded()) return;
+            if (chapterUrl.equals(currentLink)) {
+                updateTtsStatusDisplay(state);
+            }
+        };
+        client.getOfflineQueue().addStateListener(stateListener);
+        if (currentLink != null && !currentLink.isEmpty()) {
+            TtsOfflineQueue.TtsUiState initialState =
+                    client.getOfflineQueue().getState(currentLink);
+            updateTtsStatusDisplay(initialState);
+        }
     }
 
     @Override
@@ -191,6 +221,11 @@ public class ReaderFragment extends Fragment {
                         JeanniusLogger.log("ReaderFragment: Error rebinding novel on restore: " + e.getMessage());
                     }
                 }
+
+                TtsOfflineQueue.TtsUiState restoredState =
+                        TtsJobClient.getInstance(requireContext())
+                                .getOfflineQueue().getState(currentLink);
+                updateTtsStatusDisplay(restoredState);
             }
         }
     }
@@ -318,6 +353,11 @@ public class ReaderFragment extends Fragment {
                 saveLocally(url, CURRENT_LINK_FILE_NAME, getContext());
                 currentLink = url;
 
+                TtsOfflineQueue.TtsUiState newState =
+                        TtsJobClient.getInstance(requireContext())
+                                .getOfflineQueue().getState(currentLink);
+                updateTtsStatusDisplay(newState);
+
                 nextLink = webParserResponse.next;
                 if (nextLink != null && !nextLink.toString().isEmpty()) {
                     JeanniusLogger.log("Jeannius next link not empty: " + nextLink);
@@ -384,46 +424,30 @@ public class ReaderFragment extends Fragment {
             @Override
             public void onS1MiniSelected() {
                 TtsJobClient client = TtsJobClient.getInstance(getContext());
-                client.checkHealth().thenAcceptAsync(available -> {
+                String chapterUrl = currentLink;
+                String text = tempText.toString();
+                client.submitAndPoll(text, chapterUrl).thenAcceptAsync(file -> {
                     if (!isAdded()) return;
-                    if (available) {
-                        String chapterUrl = currentLink;
-                        String text = tempText.toString();
-                        client.submitAndPoll(text, chapterUrl).thenAcceptAsync(file -> {
-                            if (!isAdded()) return;
-                            toastUser("TTS audio ready: " + file.getName());
-                        }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
-                        .exceptionally(ex -> {
-                            if (isAdded()) {
-                                requireActivity().runOnUiThread(() ->
-                                    ttsProviderManager.suggestFallback(requireContext(),
-                                            ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage(),
-                                            new TtsProviderManager.ProviderCallback() {
-                                                @Override public void onS1MiniSelected() {}
-                                                @Override public void onVoiceAloudSelected() { launchTtsApp(); }
-                                            }));
-                            }
-                            return null;
-                        });
-                    } else {
-                        ttsProviderManager.suggestFallback(requireContext(),
-                                "S1-mini is unavailable",
-                                new TtsProviderManager.ProviderCallback() {
-                                    @Override public void onS1MiniSelected() {}
-                                    @Override public void onVoiceAloudSelected() { launchTtsApp(); }
-                                });
-                    }
+                    toastUser("TTS audio ready: " + file.getName());
                 }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
                 .exceptionally(ex -> {
-                    if (isAdded()) {
-                        requireActivity().runOnUiThread(() ->
+                    if (!isAdded()) return null;
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    requireActivity().runOnUiThread(() -> {
+                        if (!isAdded()) return;
+                        if (cause instanceof TtsJobClient.TtsOfflineEnqueuedException) {
+                            toastUser("Queued for when online");
+                        } else if (cause instanceof TtsJobClient.TtsQueueFullException) {
+                            toastUser("Too many chapters queued \u2014 connect to drain");
+                        } else {
                             ttsProviderManager.suggestFallback(requireContext(),
-                                    "Server unreachable",
+                                    cause.getMessage(),
                                     new TtsProviderManager.ProviderCallback() {
                                         @Override public void onS1MiniSelected() {}
                                         @Override public void onVoiceAloudSelected() { launchTtsApp(); }
-                                    }));
-                    }
+                                    });
+                        }
+                    });
                     return null;
                 });
             }
@@ -434,6 +458,40 @@ public class ReaderFragment extends Fragment {
             }
         };
         ttsProviderManager.resolveProvider(requireContext(), callback);
+    }
+
+    private void updateTtsStatusDisplay(TtsOfflineQueue.TtsUiState state) {
+        if (!isAdded()) return;
+        switch (state) {
+            case QUEUED:
+                loadingText.setText("Queued for when online");
+                loadingLayout.setVisibility(View.VISIBLE);
+                break;
+            case SUBMITTING:
+                loadingText.setText("Submitting to server...");
+                loadingLayout.setVisibility(View.VISIBLE);
+                break;
+            case GENERATING:
+                loadingText.setText("Generating audio...");
+                loadingLayout.setVisibility(View.VISIBLE);
+                break;
+            case READY:
+                loadingLayout.setVisibility(View.GONE);
+                toastUser("TTS audio ready");
+                break;
+            case OFFLINE_READY:
+                loadingLayout.setVisibility(View.GONE);
+                toastUser("Cached audio available");
+                break;
+            case ERROR:
+                loadingLayout.setVisibility(View.GONE);
+                toastUser("TTS job failed");
+                break;
+            case IDLE:
+            default:
+                loadingLayout.setVisibility(View.GONE);
+                break;
+        }
     }
 
     private void launchTtsApp() {
@@ -611,7 +669,13 @@ public class ReaderFragment extends Fragment {
     
     @Override
     public void onDestroyView() {
-        TtsJobClient.getInstance(requireContext()).cancelAll();
+        TtsJobClient client = TtsJobClient.getInstance(requireContext());
+        if (stateListener != null) {
+            client.getOfflineQueue().removeStateListener(stateListener);
+            stateListener = null;
+        }
+        client.cancelAll();
+        client.shutdownOfflineQueue();
         super.onDestroyView();
     }
 
