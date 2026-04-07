@@ -37,6 +37,7 @@ import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.jeannius.lightnovelreader.tts.TtsJobClient;
+import com.jeannius.lightnovelreader.tts.ChapterPrefetcher;
 import com.jeannius.lightnovelreader.tts.TtsOfflineQueue;
 import com.jeannius.lightnovelreader.tts.TtsProviderManager;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
@@ -94,6 +95,7 @@ public class ReaderFragment extends Fragment {
     private boolean launchTtsAfterLoad = false;
     private TtsProviderManager ttsProviderManager;
     private TtsOfflineQueue.StateListener stateListener;
+    private ChapterPrefetcher prefetcher;
     @androidx.annotation.VisibleForTesting
     public CompletableFuture<WebParserResponse> testFuture;
     
@@ -174,6 +176,7 @@ public class ReaderFragment extends Fragment {
                     client.getOfflineQueue().getState(currentLink);
             updateTtsStatusDisplay(initialState);
         }
+        prefetcher = new ChapterPrefetcher(requireContext(), client, client.getAudioCacheManager());
     }
 
     @Override
@@ -382,6 +385,10 @@ public class ReaderFragment extends Fragment {
                     loadNotesForCurrentNovel(currentLink);
                 } else {
                     JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
+                }
+
+                if (prefetcher != null && nextLink != null && !nextLink.isEmpty()) {
+                    prefetcher.prefetch(nextLink, freeNovelSynonyms, blockedStringsSet);
                 }
 
                 tempText = webParserResponse.text;
@@ -669,6 +676,10 @@ public class ReaderFragment extends Fragment {
     
     @Override
     public void onDestroyView() {
+        if (prefetcher != null) {
+            prefetcher.shutdown();
+            prefetcher = null;
+        }
         TtsJobClient client = TtsJobClient.getInstance(requireContext());
         if (stateListener != null) {
             client.getOfflineQueue().removeStateListener(stateListener);
