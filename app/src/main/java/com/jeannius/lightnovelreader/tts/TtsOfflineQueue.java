@@ -93,6 +93,7 @@ public class TtsOfflineQueue {
     private final Map<String, String> chapterKeyMap = new HashMap<>();
     private final Set<String> submittingUrls =
             java.util.Collections.synchronizedSet(new HashSet<>());
+    private final AudioCacheManager audioCacheManager;
 
     private static class ListenerEntry {
         final StateListener listener;
@@ -106,12 +107,24 @@ public class TtsOfflineQueue {
 
     TtsOfflineQueue(Context context, ScheduledExecutorService pollExecutor,
                     OkHttpClient httpClient) {
-        this(context, pollExecutor, httpClient, null);
+        this(context, pollExecutor, httpClient, (java.util.concurrent.Executor) null, null);
+    }
+
+    TtsOfflineQueue(Context context, ScheduledExecutorService pollExecutor,
+                    OkHttpClient httpClient, AudioCacheManager audioCacheManager) {
+        this(context, pollExecutor, httpClient, null, audioCacheManager);
     }
 
     TtsOfflineQueue(Context context, ScheduledExecutorService pollExecutor,
                     OkHttpClient httpClient,
                     java.util.concurrent.Executor callbackExecutor) {
+        this(context, pollExecutor, httpClient, callbackExecutor, null);
+    }
+
+    TtsOfflineQueue(Context context, ScheduledExecutorService pollExecutor,
+                    OkHttpClient httpClient,
+                    java.util.concurrent.Executor callbackExecutor,
+                    AudioCacheManager audioCacheManager) {
         File filesDir = context.getFilesDir();
         this.queueFile = new File(filesDir, QUEUE_FILE);
         this.inflightFile = new File(filesDir, INFLIGHT_FILE);
@@ -120,6 +133,7 @@ public class TtsOfflineQueue {
         this.pollExecutor = pollExecutor;
         this.serverConfig = TtsServerConfig.getInstance(context);
         this.httpClient = httpClient;
+        this.audioCacheManager = audioCacheManager;
         if (callbackExecutor != null) {
             this.callbackExecutor = callbackExecutor;
             this.mainHandler = null;
@@ -499,6 +513,9 @@ public class TtsOfflineQueue {
     }
 
     boolean hasCachedAudio(String idempotencyKey) {
+        if (audioCacheManager != null) {
+            return audioCacheManager.has(idempotencyKey);
+        }
         File audioFile = new File(cacheDir, idempotencyKey + ".opus");
         return audioFile.exists();
     }
@@ -933,12 +950,20 @@ public class TtsOfflineQueue {
                             out.write(buffer, 0, bytesRead);
                         }
                     }
-                    if (tmpFile.renameTo(finalFile)) {
-                        resultHolder[0] = finalFile;
+                    try {
+                        if (audioCacheManager != null) {
+                            resultHolder[0] = audioCacheManager.storeAudio(idempotencyKey, tmpFile);
+                        } else {
+                            if (!tmpFile.renameTo(finalFile)) {
+                                throw new IOException("rename failed");
+                            }
+                            resultHolder[0] = finalFile;
+                        }
                         return DOWNLOAD_OK;
+                    } catch (IOException e) {
+                        tmpFile.delete();
+                        return DOWNLOAD_IO_ERROR;
                     }
-                    tmpFile.delete();
-                    return DOWNLOAD_IO_ERROR;
                 }
             }
             return DOWNLOAD_OTHER_ERROR;

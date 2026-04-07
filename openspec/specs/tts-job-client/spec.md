@@ -72,6 +72,14 @@ The system SHALL download audio from GET /api/tts/jobs/{id}/audio only after /st
 - **WHEN** /audio returns 410
 - **THEN** system treats as terminal, suggests re-submit or Voice Aloud Reader fallback
 
+#### Scenario: Download routes through cache manager
+- **WHEN** audio download completes successfully (file written to `.tmp`)
+- **THEN** `AudioCacheManager.storeAudio(idempotencyKey, tmpFile)` is called instead of direct file rename; cache manager handles rename, metadata update, and eviction
+
+#### Scenario: storeAudio rename failure during download
+- **WHEN** `AudioCacheManager.storeAudio()` throws IOException (rename failed)
+- **THEN** exception propagates through the existing download error path; tmpFile is cleaned up by the caller; future completes exceptionally with TtsJobException
+
 ### Requirement: Cancel in-flight jobs
 The system SHALL cancel in-flight jobs when the user navigates away or switches chapters. Cancellation SHALL send DELETE /api/tts/jobs/{id} to stop server-side synthesis, interrupt the polling thread, and delete any partially downloaded audio file.
 

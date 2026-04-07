@@ -65,6 +65,7 @@ public class TtsJobClient {
     private final File cacheDir;
     private final File pendingCancelsFile;
     private final TtsOfflineQueue offlineQueue;
+    private final AudioCacheManager audioCacheManager;
     private final CopyOnWriteArrayList<CompletableFuture<?>> activeFutures = new CopyOnWriteArrayList<>();
     private final Set<String> activeJobIds = java.util.Collections.synchronizedSet(new HashSet<>());
 
@@ -76,7 +77,22 @@ public class TtsJobClient {
         this.cacheDir = new File(context.getCacheDir(), "tts_audio");
         this.cacheDir.mkdirs();
         this.pendingCancelsFile = new File(context.getCacheDir(), PENDING_CANCELS_FILE);
-        this.offlineQueue = new TtsOfflineQueue(context, pollExecutor, httpClient);
+        this.audioCacheManager = new AudioCacheManager(context);
+        this.offlineQueue = new TtsOfflineQueue(context, pollExecutor, httpClient, audioCacheManager);
+        reconcilePendingCancels();
+    }
+
+    // Package-private constructor for test injection
+    TtsJobClient(Context context, AudioCacheManager audioCacheManager) {
+        this.httpClient = URLHandler.getClient();
+        this.pollExecutor = Executors.newScheduledThreadPool(2);
+        this.ioExecutor = Executors.newSingleThreadExecutor();
+        this.serverConfig = TtsServerConfig.getInstance(context);
+        this.cacheDir = new File(context.getCacheDir(), "tts_audio");
+        this.cacheDir.mkdirs();
+        this.pendingCancelsFile = new File(context.getCacheDir(), PENDING_CANCELS_FILE);
+        this.audioCacheManager = audioCacheManager;
+        this.offlineQueue = new TtsOfflineQueue(context, pollExecutor, httpClient, audioCacheManager);
         reconcilePendingCancels();
     }
 
@@ -97,6 +113,10 @@ public class TtsJobClient {
 
     public TtsOfflineQueue getOfflineQueue() {
         return offlineQueue;
+    }
+
+    public AudioCacheManager getAudioCacheManager() {
+        return audioCacheManager;
     }
 
     public CompletableFuture<Boolean> checkHealth() {
@@ -279,8 +299,13 @@ public class TtsJobClient {
                                     out.write(buffer, 0, bytesRead);
                                 }
                             }
-                            outFile.renameTo(finalFile);
-                            future.complete(finalFile);
+                            try {
+                                File stored = audioCacheManager.storeAudio(idempotencyKey, outFile);
+                                future.complete(stored);
+                            } catch (IOException storeEx) {
+                                outFile.delete();
+                                future.completeExceptionally(new TtsJobException("Cache store failed: " + storeEx.getMessage(), storeEx));
+                            }
                             return;
                         } else if (code == 404) {
                             // Non-terminal: race condition with /status

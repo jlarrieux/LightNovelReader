@@ -37,6 +37,10 @@ The system SHALL track submitted-but-not-terminal jobs in `tts_job_inflight.json
 - **WHEN** reconcile gets 404 for an in-flight job
 - **THEN** system re-enqueues the original payload to queue with enqueued_at set to current epoch seconds, then removes from in-flight. If enqueue returns QUEUE_FULL, the entry remains in in-flight (not removed — preserves durable work) and the cycle continues to the next entry; it will be retried on the next reconcile cycle when queue capacity may have freed. If enqueue returns IO_ERROR, the entry remains in in-flight and the cycle stops (same as local I/O error pattern — delayed retry via pollExecutor)
 
+#### Scenario: Cache check delegates to AudioCacheManager
+- **WHEN** `hasCachedAudio(idempotencyKey)` is called
+- **THEN** system delegates to `AudioCacheManager.has(idempotencyKey)` instead of directly checking file existence; this enables lazy orphan adoption and metadata-aware cache status
+
 ### Requirement: Connectivity monitoring via backoff state machine
 The system SHALL maintain a 4-state connectivity model (DISCONNECTED, PROBING, BACKING_OFF, CONNECTED) driven by Android ConnectivityManager.NetworkCallback and internal health probes to GET /api/health. Backoff SHALL start at 2 seconds, double each cycle, cap at 60 seconds, with 0-25% uniform random jitter.
 
@@ -98,6 +102,14 @@ The system SHALL execute a cycle consisting of drain followed by reconcile on re
 #### Scenario: Reconcile download failure
 - **WHEN** status is "completed" but audio download fails (network error or I/O error)
 - **THEN** entry remains in in-flight (not removed). Network error: transitions to PROBING. I/O error: logs, stops cycle, schedules delayed retry via pollExecutor (ScheduledExecutorService) with generation guard. Audio will be re-downloaded on next successful reconcile cycle
+
+#### Scenario: Reconcile download routes through cache manager
+- **WHEN** reconcile downloads audio for a completed job
+- **THEN** `AudioCacheManager.storeAudio(idempotencyKey, tmpFile)` is called instead of direct file rename; cache manager handles rename, metadata update, and eviction
+
+#### Scenario: storeAudio rename failure during reconcile
+- **WHEN** `AudioCacheManager.storeAudio()` throws IOException during reconcile
+- **THEN** treated as DOWNLOAD_IO_ERROR — entry remains in in-flight, tmpFile is cleaned up, delayed retry is scheduled via pollExecutor (same as existing I/O error pattern)
 
 ### Requirement: Lifecycle scoped to ReaderFragment view
 The queue subsystem SHALL start in `onViewCreated()` and shutdown in `onDestroyView()`. Start SHALL be idempotent (no-op if already running). Shutdown SHALL increment a generation counter to invalidate pending async continuations, unregister NetworkCallback, cancel probes, and interrupt drain. Queue/in-flight files persist across shutdown/restart cycles. Initial shutdown flag: true (queue starts in shutdown state on construction).
