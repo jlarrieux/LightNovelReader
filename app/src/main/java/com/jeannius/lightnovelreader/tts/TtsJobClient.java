@@ -52,7 +52,7 @@ public class TtsJobClient {
     private static final int AUDIO_RETRY_COUNT = 3;
     private static final long AUDIO_RETRY_DELAY_MS = 2000;
     private static final int MAX_CONSECUTIVE_FAILURES = 5;
-    private static final String VOICE = "s1-mini";
+    public static final String VOICE = "male";
     private static final String PENDING_CANCELS_FILE = "tts_pending_cancels.txt";
     private static final long PENDING_CANCEL_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
     private static final int PENDING_CANCEL_MAX_ATTEMPTS = 3;
@@ -153,6 +153,7 @@ public class TtsJobClient {
         CompletableFuture<TtsJob> future = new CompletableFuture<>();
         pollExecutor.execute(() -> {
             try {
+                JeanniusLogger.log(TAG, "submitJob: url=" + chapterUrl + " textLen=" + text.length());
                 if (text.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT_SIZE) {
                     future.completeExceptionally(new TtsTextTooLargeException(
                             "Chapter too long for server TTS — use Voice Aloud Reader"));
@@ -176,10 +177,13 @@ public class TtsJobClient {
 
                 try (Response response = httpClient.newCall(request).execute()) {
                     int code = response.code();
+                    JeanniusLogger.log(TAG, "submitJob: response code=" + code);
                     if (code == 201 || code == 200) {
                         JSONObject json = new JSONObject(response.body().string());
+                        String jobId = json.getString("job_id");
+                        JeanniusLogger.log(TAG, "submitJob: success jobId=" + jobId);
                         TtsJob job = new TtsJob(
-                                json.getString("job_id"),
+                                jobId,
                                 TtsJobStatus.fromStatusString(json.getString("status")),
                                 0, null,
                                 json.optString("created_at", null));
@@ -393,8 +397,10 @@ public class TtsJobClient {
     public CompletableFuture<File> submitAndPoll(String text, String chapterUrl) {
         String idempotencyKey = buildIdempotencyKey(chapterUrl, text, VOICE);
 
-        if (offlineQueue.getConnectivityState() !=
-                TtsOfflineQueue.ConnectivityState.CONNECTED) {
+        TtsOfflineQueue.ConnectivityState connState = offlineQueue.getConnectivityState();
+        JeanniusLogger.log(TAG, "submitAndPoll: connState=" + connState + " url=" + chapterUrl);
+        if (connState != TtsOfflineQueue.ConnectivityState.CONNECTED) {
+            JeanniusLogger.log(TAG, "submitAndPoll: NOT CONNECTED, enqueuing offline");
             return enqueueOffline(chapterUrl, text, idempotencyKey);
         }
 
@@ -518,13 +524,13 @@ public class TtsJobClient {
         }
     }
 
-    String buildIdempotencyKey(String chapterUrl, String text, String voice) {
+    public static String buildIdempotencyKey(String chapterUrl, String text, String voice) {
         String normalizedUrl = normalizeUrl(chapterUrl);
         String textHash = sha256(text);
         return sha256(normalizedUrl + "|" + textHash + "|" + voice);
     }
 
-    private String normalizeUrl(String url) {
+    private static String normalizeUrl(String url) {
         try {
             URI uri = new URI(url);
             String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";

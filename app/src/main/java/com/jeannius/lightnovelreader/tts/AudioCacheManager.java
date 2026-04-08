@@ -385,7 +385,7 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         }
     }
 
-    File getCacheDir() {
+    public File getCacheDir() {
         return cacheDir;
     }
 }
