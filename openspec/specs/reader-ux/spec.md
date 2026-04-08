@@ -4,7 +4,7 @@
 Defines requirements for the reader fragment user experience, including TTS launch behavior, content loading interactions, and state management during reading sessions.
 ## Requirements
 ### Requirement: TTS launch is user-triggered only
-The TTS flow SHALL only be initiated when the user explicitly taps the Speak button. Content loading from library navigation or chapter changes MUST NOT automatically launch TTS. When the user taps Speak, the system SHALL route through the TTS provider selection flow instead of directly launching Voice Aloud Reader.
+The TTS flow SHALL only be initiated when the user explicitly taps the Speak button. Content loading from library navigation or chapter changes MUST NOT automatically launch TTS. When the user taps Speak, the system SHALL first check `TtsProviderManager.getSelectedProvider()`. If Voice Aloud Reader is selected, the existing external-app launch runs unchanged. If S1-mini is selected, the system SHALL check `AudioCacheManager.has(key)` using a key computed via `TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)`. If cached, play immediately via ExoPlayer. If not cached, the existing generation flow runs unchanged, and playback begins automatically once the `StateListener` delivers READY.
 
 #### Scenario: User opens novel from library
 - **WHEN** the user taps a novel in the library and content loads
@@ -17,6 +17,18 @@ The TTS flow SHALL only be initiated when the user explicitly taps the Speak but
 #### Scenario: User taps Speak with content already loaded
 - **WHEN** content is already loaded in the reader and the user taps Speak
 - **THEN** the TTS provider selection flow is initiated (checking saved preference, showing chooser if needed) instead of directly calling `launchTtsApp()`
+
+#### Scenario: User taps Speak with cached S1-mini audio
+- **WHEN** content is loaded, user taps Speak, S1-mini is selected provider, and `AudioCacheManager.has(key)` returns true
+- **THEN** playback starts immediately via ExoPlayer — no TTS job submitted
+
+#### Scenario: User taps Speak with uncached S1-mini audio
+- **WHEN** content is loaded, user taps Speak, S1-mini is selected provider, and `AudioCacheManager.has(key)` returns false
+- **THEN** existing submitAndPoll() flow runs. When StateListener delivers READY, playback starts automatically.
+
+#### Scenario: User taps Speak with Voice Aloud Reader selected
+- **WHEN** content is loaded, user taps Speak, Voice Aloud Reader is selected provider
+- **THEN** existing external-app launch runs unchanged — no ExoPlayer involvement regardless of cache state
 
 #### Scenario: User taps Speak with no content loaded
 - **WHEN** no content is loaded and the user taps Speak
@@ -34,7 +46,7 @@ A `boolean launchTtsAfterLoad` field SHALL control whether the content-load call
 - **THEN** `launchTtsAfterLoad` remains `false` and TTS provider selection is not initiated in the callback
 
 ### Requirement: ReaderFragment cleanup on destroy
-ReaderFragment SHALL cancel all active TTS jobs via `TtsJobClient.cancelAll()` in `onDestroyView()` to prevent executor leaks and orphaned polling threads.
+ReaderFragment SHALL clean up in `onDestroyView()` in this order: (1) `prefetcher.shutdown()`, (2) unregister `PlaybackStateListener`, (3) `unbindService()`, (4) `removeStateListener()`, (5) `cancelAll()`, (6) `shutdownOfflineQueue()`. If PLAYING/PAUSED, the foreground notification keeps the service alive.
 
 #### Scenario: Fragment destroyed while TTS job is polling
 - **WHEN** ReaderFragment is destroyed while a TTS job is actively polling
@@ -91,4 +103,29 @@ onViewCreated() SHALL call startOfflineQueue(context). onDestroyView() teardown 
 #### Scenario: Queue starts with fragment
 - **WHEN** ReaderFragment view is created
 - **THEN** startOfflineQueue(context) is called to begin connectivity monitoring and crash recovery
+
+### Requirement: Service binding in onViewCreated
+ReaderFragment SHALL call `bindService(intent, connection, BIND_AUTO_CREATE)` in `onViewCreated()`. The `ServiceConnection` callback registers a `PlaybackStateListener` and queries current state for UI restoration.
+
+#### Scenario: Fragment binds to idle service
+- **WHEN** fragment binds and service is STOPPED
+- **THEN** playback control bar remains GONE
+
+### Requirement: Next/Previous button playback coordination
+During active playback, the existing Next/Previous buttons SHALL stop playback before navigating. On Next/Previous: call `service.stop()` if playback is active, then navigate content as before.
+
+#### Scenario: Next during playback
+- **WHEN** user taps Next while PLAYING
+- **THEN** playback stops AND reader content navigates to next chapter
+
+#### Scenario: Previous during playback
+- **WHEN** user taps Previous while PLAYING
+- **THEN** playback stops AND reader content navigates to previous chapter
+
+### Requirement: buildIdempotencyKey promoted to public static
+`TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)` SHALL be `public static`. This is the single canonical key derivation source. Only ReaderFragment calls this method to check `AudioCacheManager.has(key)` before deciding play-vs-generate.
+
+#### Scenario: Fragment computes cache key for Speak button
+- **WHEN** user taps Speak and S1-mini is selected
+- **THEN** fragment calls `TtsJobClient.buildIdempotencyKey(url, text, voice)` to derive cache key before checking `AudioCacheManager.has(key)`
 

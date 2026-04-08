@@ -103,7 +103,7 @@ The cache key (idempotency key) is a 64-character lowercase hex SHA-256 digest p
 - **THEN** the key is used directly as `{key}.opus` filename without sanitization (64 hex chars + `.opus` = 69 chars, well within filesystem limits)
 
 ### Requirement: Read-path access tracking
-`touchAccess(key)` SHALL update the last-access time in metadata for the given key. No-op if key has no metadata entry. In this change, touchAccess has no callers — it is a public API for future audio consumption (ExoPlayer playback).
+`touchAccess(key)` SHALL update the last-access time in metadata for the given key. No-op if key has no metadata entry. Called by `TtsPlaybackService` on every `play()` invocation (after verifying the file exists), making LRU ordering reflect actual listening activity.
 
 #### Scenario: Touch tracked entry
 - **WHEN** `touchAccess(key)` is called for a tracked entry
@@ -116,3 +116,7 @@ The cache key (idempotency key) is a 64-character lowercase hex SHA-256 digest p
 #### Scenario: Metadata write failure in touchAccess
 - **WHEN** `touchAccess(key)` updates in-memory lastAccess but metadata persistence fails
 - **THEN** in-memory state is updated, log warning. If app crashes before next successful write, the entry will be loaded on startup with its last-persisted lastAccess value (the touchAccess update is lost, entry appears slightly older in LRU ordering than it should — acceptable degradation)
+
+#### Scenario: Playback service calls touchAccess on play
+- **WHEN** `TtsPlaybackService.play(url, key)` is called and the file exists
+- **THEN** `touchAccess(key)` is called before ExoPlayer loads the file
