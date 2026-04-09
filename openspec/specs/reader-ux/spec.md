@@ -86,7 +86,7 @@ ReaderFragment SHALL register a TtsOfflineQueue.StateListener via client.getOffl
 - **THEN** removeStateListener() is called first, then shutdownOfflineQueue(), preventing callbacks during teardown
 
 ### Requirement: Offline queue lifecycle in fragment
-onViewCreated() SHALL call startOfflineQueue(context). onDestroyView() teardown order: (1) prefetcher.shutdown(), (2) removeStateListener(), (3) cancelAll(), (4) shutdownOfflineQueue().
+onViewCreated() SHALL call startOfflineQueue(context). onDestroyView() teardown follows the canonical order defined in "ReaderFragment cleanup on destroy" above: (1) prefetcher.shutdown(), (2) unregister PlaybackStateListener, (3) unbindService(), (4) removeStateListener(), (5) cancelAll(), (6) shutdownOfflineQueue().
 
 #### Scenario: Prefetcher created in onViewCreated
 - **WHEN** onViewCreated() runs

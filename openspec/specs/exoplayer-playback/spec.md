@@ -32,9 +32,7 @@ The service SHALL manage foreground status based on `TtsPlaybackState`:
 
 #### Scenario: User swipe-dismisses paused notification
 - **WHEN** user swipes away the notification while PAUSED
-- **THEN** `ACTION_NOTIFICATION_DISMISSED` PendingIntent fires, service calls `player.stop()`, fires `onPlaybackStateChanged(STOPPED, null)`, resets all getters, calls `stopForeground(STOP_FOREGROUND_REMOVE)`, calls `stopSelf()`
-
-- **THEN** notification is removed, service stays alive as bound service, does NOT call `stopSelf()`
+- **THEN** `ACTION_NOTIFICATION_DISMISSED` PendingIntent fires, service calls `player.stop()`, fires `onPlaybackStateChanged(STOPPED, null)`, resets all getters, calls `stopForeground(STOP_FOREGROUND_REMOVE)`, calls `stopSelf()`. If the service is still bound (ReaderFragment alive), Android keeps it alive until unbind — `stopSelf()` marks it for destruction but does not immediately destroy a bound service.
 
 #### Scenario: STOPPED terminates service
 - **WHEN** playback state transitions to STOPPED
@@ -84,7 +82,9 @@ The service SHALL define `PlaybackStateListener` with three callbacks:
 - **WHEN** playback state is PAUSED
 - **THEN** `onPlaybackProgressChanged` does NOT fire
 
+#### Scenario: Auto-advance notifies listener
 - **WHEN** current chapter ends and next chapter is cached
+- **THEN** `onPlaybackStateChanged(PLAYING, nextChapterUrl)` fires after auto-advance, and `onPlaybackProgressChanged` resumes for the new chapter
 
 ### Requirement: Getter behavior per state
 Getters SHALL return values per this contract:
@@ -107,20 +107,25 @@ When ExoPlayer reports STATE_ENDED, the service SHALL evaluate in this order:
 - **WHEN** chapter ends and `nextChapterUrl` is null
 - **THEN** service transitions to STOPPED
 
-#### Scenario: Next chapter cached
+#### Scenario: Next chapter cached — auto-advance
 - **WHEN** chapter ends, no sleep timer, next is cached
+- **THEN** service auto-advances: loads next chapter audio, transitions to PLAYING, fires `onPlaybackStateChanged(PLAYING, nextChapterUrl)`
 
-#### Scenario: Next chapter not cached
+#### Scenario: Next chapter not cached — stop
 - **WHEN** chapter ends, no sleep timer, next exists but is not cached
+- **THEN** service transitions to STOPPED — does not attempt generation (generation is fragment's responsibility)
 
 
 #### Scenario: Auto-advance clears next pointers
 - **WHEN** service auto-advances to next chapter
 - **THEN** `nextChapterUrl`/`nextCacheKey` are set to null, `currentChapterUrl`/`currentCacheKey` are updated to the advanced chapter
 
-- **THEN** both are cleared to null, warning logged
+#### Scenario: Auto-advance with stale next pointers
+- **WHEN** service auto-advances but `nextChapterUrl`/`nextCacheKey` are stale (file no longer exists)
+- **THEN** both are cleared to null, warning logged, service transitions to STOPPED
 
 #### Scenario: Service uses pre-computed cache key
+- **WHEN** service checks whether the next chapter is cached for auto-advance
 - **THEN** service uses `nextKey` directly for `AudioCacheManager.has(nextKey)` — key derivation is the fragment's responsibility
 
 ### Requirement: Sleep timer via Handler
@@ -132,6 +137,7 @@ All sleep paths SHALL use `player.stop()` (not `player.pause()`) for a direct PL
 
 #### Scenario: End-of-chapter sleep
 - **WHEN** sleep timer is set to end-of-chapter and chapter ends
+- **THEN** `player.stop()` is called, state transitions directly to STOPPED, `stopSelf()` called — same as timed sleep
 
 ### Requirement: Playback speed persistence
 Speed SHALL be saved to `SharedPreferences("tts_config", "tts_playback_speed")` on every `setSpeed()` call. On service creation, speed is restored from SharedPreferences. Speed persists across chapter transitions within a session and across sessions.

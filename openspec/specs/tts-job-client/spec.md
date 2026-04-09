@@ -96,7 +96,7 @@ The system SHALL cancel in-flight jobs when the user navigates away or switches 
 - **THEN** system retries DELETE for each entry; removes on success or 404; evicts entries older than 24 hours or with 3+ failed attempts
 
 ### Requirement: Server health check
-The system SHALL check server availability via GET /api/health before submitting jobs. Health check SHALL use soft-fail with 2 retries (2-second backoff) before declaring server unreachable.
+The system SHALL expose a `checkHealth()` method that checks server availability via GET /api/health with soft-fail and 2 retries (2-second backoff). This method is NOT called in the speak flow path — `submitAndPoll()` uses `getConnectivityState()` (a volatile read) instead. `checkHealth()` remains available for other callers (e.g., settings validation, diagnostics).
 
 #### Scenario: Server healthy with s1-mini available
 - **WHEN** /health returns 200 with s1_mini: "available"

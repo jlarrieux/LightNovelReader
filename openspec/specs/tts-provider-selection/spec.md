@@ -12,7 +12,7 @@ The system SHALL prompt the user to choose between "S1-mini Server" and "Voice A
 
 #### Scenario: User selects S1-mini
 - **WHEN** user selects "Use S1-mini Server" from the dialog
-- **THEN** system saves preference as "s1_mini" and proceeds with server health check and job submission
+- **THEN** system saves preference as "s1_mini" and proceeds with cache check then submitAndPoll() (no pre-flight health check per reader-ux contract)
 
 #### Scenario: User selects Voice Aloud Reader
 - **WHEN** user selects "Use Voice Aloud Reader" from the dialog
@@ -27,7 +27,7 @@ The system SHALL persist the user's TTS provider preference in SharedPreferences
 
 #### Scenario: Preference remembered across sessions
 - **WHEN** user selected "S1-mini Server" in a previous session and reopens the app
-- **THEN** system uses S1-mini without prompting (goes directly to health check)
+- **THEN** system uses S1-mini without prompting (goes directly to cache check then submitAndPoll())
 
 #### Scenario: Preference changeable in settings
 - **WHEN** user changes TTS provider preference in Settings
@@ -52,8 +52,8 @@ SettingsFragment SHALL include a "TTS Provider" list preference with options: "S
 The system SHALL automatically suggest Voice Aloud Reader when the S1-mini server is unreachable, s1-mini is unavailable, or a TTS job fails terminally. The fallback suggestion SHALL be presented as a toast/dialog asking the user if they want to use Voice Aloud Reader instead.
 
 #### Scenario: Server unreachable with S1-mini preference
-- **WHEN** user has S1-mini preference but health check fails
-- **THEN** system displays "Server unreachable — use Voice Aloud Reader?" prompt
+- **WHEN** user has S1-mini preference and submitAndPoll() fails with a connection-level error (not offline-enqueued)
+- **THEN** system displays "Server unreachable — use Voice Aloud Reader?" prompt via the .exceptionally() handler
 
 #### Scenario: Job fails terminally
 - **WHEN** a TTS job reaches terminal failure (failed status, timeout, or unexpected error)

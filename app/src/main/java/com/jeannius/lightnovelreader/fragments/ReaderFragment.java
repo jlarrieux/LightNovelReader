@@ -55,11 +55,14 @@ import com.jeannius.lightnovelreader.tts.TtsPlaybackService;
 import com.jeannius.lightnovelreader.tts.TtsPlaybackState;
 import com.jeannius.lightnovelreader.tts.PlaybackStateListener;
 import com.jeannius.lightnovelreader.tts.TtsProviderManager;
+import com.jeannius.lightnovelreader.tts.TtsServerConfig;
+import com.jeannius.lightnovelreader.sync.ReadingPositionSyncClient;
 
 import androidx.core.app.NotificationManagerCompat;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
 import java.io.File;
+import java.net.URI;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.List;
@@ -113,6 +116,7 @@ public class ReaderFragment extends Fragment {
     private TtsProviderManager ttsProviderManager;
     private TtsOfflineQueue.StateListener stateListener;
     private ChapterPrefetcher prefetcher;
+    private ReadingPositionSyncClient syncClient;
 
     private TtsPlaybackService playbackService;
     private boolean serviceBound = false;
@@ -235,6 +239,8 @@ public class ReaderFragment extends Fragment {
             updateTtsStatusDisplay(initialState);
         }
         prefetcher = new ChapterPrefetcher(requireContext(), client, client.getAudioCacheManager());
+        syncClient = new ReadingPositionSyncClient(requireContext(),
+                TtsServerConfig.getInstance(requireContext()).getBaseUrl());
 
         playbackControlBar = view.findViewById(R.id.playback_control_bar);
         playPauseButton = view.findViewById(R.id.playback_play_pause);
@@ -452,7 +458,6 @@ public class ReaderFragment extends Fragment {
                     JeanniusLogger.log("Jeannius title not empty: " + titleAndHost);
                     JeanniusLogger.log("Jeannius saving: " + currentLink);
                     saveTitleCurrentLink(titleAndHost, currentLink);
-                    loadNotesForCurrentNovel(currentLink);
                 } else {
                     JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
                 }
@@ -460,6 +465,18 @@ public class ReaderFragment extends Fragment {
                 if (prefetcher != null && nextLink != null && !nextLink.isEmpty()) {
                     prefetcher.prefetch(nextLink, freeNovelSynonyms, blockedStringsSet);
                 }
+
+                if (syncClient != null && currentLink != null && !currentLink.isEmpty()
+                        && titleAndHost != null && !titleAndHost.isEmpty()) {
+                    syncClient.syncPosition(
+                            extractNovelBaseUrl(currentLink),
+                            titleAndHost,
+                            currentLink,
+                            (previousLink != null && !previousLink.isEmpty()) ? previousLink : null,
+                            (nextLink != null && !nextLink.isEmpty()) ? nextLink : null);
+                }
+
+                loadNotesForCurrentNovel(currentLink);
 
                 tempText = webParserResponse.text;
                 if (tempText != null && tempText.length() > 0) {
@@ -650,6 +667,26 @@ public class ReaderFragment extends Fragment {
         }
     }
     
+    static String extractNovelBaseUrl(String chapterUrl) {
+        try {
+            URI uri = new URI(chapterUrl);
+            String path = uri.getPath();
+            if (path == null || path.isEmpty()) return chapterUrl;
+            // Strip trailing slash
+            if (path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
+            }
+            int lastSlash = path.lastIndexOf('/');
+            if (lastSlash <= 0) return uri.getScheme() + "://" + uri.getHost()
+                    + (uri.getPort() > 0 ? ":" + uri.getPort() : "") + path;
+            String parentPath = path.substring(0, lastSlash);
+            return uri.getScheme() + "://" + uri.getHost()
+                    + (uri.getPort() > 0 ? ":" + uri.getPort() : "") + parentPath;
+        } catch (Exception e) {
+            return chapterUrl;
+        }
+    }
+
     private void saveTitleCurrentLink(String titleAndHost, String currentLink) {
         // Save to old format for compatibility
         novelMap.put(titleAndHost, currentLink);

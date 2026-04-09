@@ -24,8 +24,6 @@ A horizontal `LinearLayout` SHALL be inserted between the navigation buttons and
 - **WHEN** playback state is BUFFERING
 - **THEN** the control bar is `VISIBLE`, progress bar shows indeterminate mode (spinning), play/pause button is disabled and shows a loading indicator (not pause — `pause()` is a no-op during BUFFERING per the service API contract)
 
-- **THEN** the control bar is `VISIBLE` showing "generating next chapter" text in place of progress, play/pause button disabled
-
 ### Requirement: Speed button cycles through values
 The speed button SHALL display the current speed (e.g., "1.0x") and cycle through: 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0 on each tap, wrapping back to 0.5 after 2.0. Each tap calls `service.setSpeed()`.
 
@@ -71,6 +69,8 @@ Progress bar max is set to `durationMs`, progress to `positionMs`.
 - **WHEN** state changes to PAUSED at position 120000ms of 300000ms
 - **THEN** fragment queries getPositionMs()/getDurationMs(), progress bar shows 120000/300000, text shows "2:00 / 5:00"
 
+#### Scenario: Progress resets on chapter advance
+- **WHEN** playback auto-advances to a new chapter
 - **THEN** progress bar resets to 0, duration updates to new chapter length
 
 #### Scenario: Time format at boundary (59:59)
