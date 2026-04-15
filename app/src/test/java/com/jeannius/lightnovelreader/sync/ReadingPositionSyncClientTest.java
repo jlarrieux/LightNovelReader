@@ -7,11 +7,16 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
+import mockwebserver3.SocketPolicy;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -140,5 +145,141 @@ public class ReadingPositionSyncClientTest {
         RecordedRequest req = server.takeRequest(5, TimeUnit.SECONDS);
         assertNotNull(req);
         assertEquals("/api/reading-position", req.getPath());
+    }
+
+    private ReadingPositionSyncClient newClient() {
+        return new ReadingPositionSyncClient(server.url("").toString().replaceAll("/$", ""),
+                "TestModel_abc123", httpClient);
+    }
+
+    @Test
+    public void callbackFires2xxOnDispatcherThread() throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(201));
+        ReadingPositionSyncClient client = newClient();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicInteger count = new AtomicInteger();
+        AtomicInteger code = new AtomicInteger();
+        AtomicReference<Boolean> success = new AtomicReference<>();
+        AtomicLong callbackThreadId = new AtomicLong();
+        long callerThreadId = Thread.currentThread().getId();
+
+        client.syncPosition("https://example.com/novel", "t", "https://example.com/novel/ch-1",
+                null, null, (url, ok, httpCode, err) -> {
+                    count.incrementAndGet();
+                    success.set(ok);
+                    code.set(httpCode);
+                    callbackThreadId.set(Thread.currentThread().getId());
+                    latch.countDown();
+                });
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        assertEquals(1, count.get());
+        assertEquals(Boolean.TRUE, success.get());
+        assertEquals(201, code.get());
+        assertNotEquals("callback must run on dispatcher thread, not caller thread",
+                callerThreadId, callbackThreadId.get());
+    }
+
+    @Test
+    public void callbackFiresNon2xxOnDispatcherThread() throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(500));
+        ReadingPositionSyncClient client = newClient();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicInteger count = new AtomicInteger();
+        AtomicReference<Boolean> success = new AtomicReference<>();
+        AtomicInteger code = new AtomicInteger();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        long callerThreadId = Thread.currentThread().getId();
+        AtomicLong callbackThreadId = new AtomicLong();
+
+        client.syncPosition("https://example.com/novel", "t", "https://example.com/novel/ch-1",
+                null, null, (url, ok, httpCode, err) -> {
+                    count.incrementAndGet();
+                    success.set(ok);
+                    code.set(httpCode);
+                    errorRef.set(err);
+                    callbackThreadId.set(Thread.currentThread().getId());
+                    latch.countDown();
+                });
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        assertEquals(1, count.get());
+        assertEquals(Boolean.FALSE, success.get());
+        assertEquals(500, code.get());
+        assertNull(errorRef.get());
+        assertNotEquals(callerThreadId, callbackThreadId.get());
+    }
+
+    @Test
+    public void callbackFiresTransportFailureOnDispatcherThread() throws Exception {
+        server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START));
+        ReadingPositionSyncClient client = newClient();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicInteger count = new AtomicInteger();
+        AtomicReference<Boolean> success = new AtomicReference<>();
+        AtomicInteger code = new AtomicInteger();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        long callerThreadId = Thread.currentThread().getId();
+        AtomicLong callbackThreadId = new AtomicLong();
+
+        client.syncPosition("https://example.com/novel", "t", "https://example.com/novel/ch-1",
+                null, null, (url, ok, httpCode, err) -> {
+                    count.incrementAndGet();
+                    success.set(ok);
+                    code.set(httpCode);
+                    errorRef.set(err);
+                    callbackThreadId.set(Thread.currentThread().getId());
+                    latch.countDown();
+                });
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        assertEquals(1, count.get());
+        assertEquals(Boolean.FALSE, success.get());
+        assertEquals(-1, code.get());
+        assertNotNull(errorRef.get());
+        assertTrue(errorRef.get() instanceof IOException);
+        assertNotEquals(callerThreadId, callbackThreadId.get());
+    }
+
+    @Test
+    public void callbackFiresSynchronouslyOnCallerThreadForEnqueueFailure() {
+        ReadingPositionSyncClient client = new ReadingPositionSyncClient(
+                "not a valid base url", "TestModel_abc123", httpClient);
+
+        AtomicInteger count = new AtomicInteger();
+        AtomicReference<Boolean> success = new AtomicReference<>();
+        AtomicInteger code = new AtomicInteger();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        long callerThreadId = Thread.currentThread().getId();
+        AtomicLong callbackThreadId = new AtomicLong(-1);
+
+        client.syncPosition("https://example.com/novel", "t", "https://example.com/novel/ch-1",
+                null, null, (url, ok, httpCode, err) -> {
+                    count.incrementAndGet();
+                    success.set(ok);
+                    code.set(httpCode);
+                    errorRef.set(err);
+                    callbackThreadId.set(Thread.currentThread().getId());
+                });
+
+        assertEquals("callback must fire exactly once", 1, count.get());
+        assertEquals(Boolean.FALSE, success.get());
+        assertEquals(-1, code.get());
+        assertNotNull(errorRef.get());
+        assertEquals("synchronous enqueue failure must fire callback on caller thread",
+                callerThreadId, callbackThreadId.get());
+    }
+
+    @Test
+    public void nullCallbackDoesNotThrow() throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(201));
+        ReadingPositionSyncClient client = newClient();
+        client.syncPosition("https://example.com/novel", "t", "https://example.com/novel/ch-1",
+                null, null, null);
+        RecordedRequest req = server.takeRequest(5, TimeUnit.SECONDS);
+        assertNotNull(req);
     }
 }

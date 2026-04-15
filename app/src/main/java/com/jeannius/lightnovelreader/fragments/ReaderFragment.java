@@ -62,7 +62,6 @@ import androidx.core.app.NotificationManagerCompat;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
 import java.io.File;
-import java.net.URI;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.List;
@@ -668,23 +667,7 @@ public class ReaderFragment extends Fragment {
     }
     
     static String extractNovelBaseUrl(String chapterUrl) {
-        try {
-            URI uri = new URI(chapterUrl);
-            String path = uri.getPath();
-            if (path == null || path.isEmpty()) return chapterUrl;
-            // Strip trailing slash
-            if (path.endsWith("/")) {
-                path = path.substring(0, path.length() - 1);
-            }
-            int lastSlash = path.lastIndexOf('/');
-            if (lastSlash <= 0) return uri.getScheme() + "://" + uri.getHost()
-                    + (uri.getPort() > 0 ? ":" + uri.getPort() : "") + path;
-            String parentPath = path.substring(0, lastSlash);
-            return uri.getScheme() + "://" + uri.getHost()
-                    + (uri.getPort() > 0 ? ":" + uri.getPort() : "") + parentPath;
-        } catch (Exception e) {
-            return chapterUrl;
-        }
+        return com.jeannius.lightnovelreader.sync.NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
     }
 
     private void saveTitleCurrentLink(String titleAndHost, String currentLink) {

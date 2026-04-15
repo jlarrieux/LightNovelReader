@@ -15,6 +15,7 @@ import com.jeannius.lightnovelreader.fragments.LibraryFragment;
 import com.jeannius.lightnovelreader.fragments.ParsersFragment;
 import com.jeannius.lightnovelreader.fragments.ReaderFragment;
 import com.jeannius.lightnovelreader.fragments.SettingsFragment;
+import com.jeannius.lightnovelreader.sync.ReadingListBootstrapSync;
 
 public class MainActivityWithBottomNav extends AppCompatActivity {
     
@@ -39,6 +40,8 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
         if (savedInstanceState == null) {
             loadFragment(new ReaderFragment());
         }
+
+        ReadingListBootstrapSync.run(getApplicationContext());
     }
     
     private boolean handleNavigationItemSelected(@NonNull MenuItem item) {

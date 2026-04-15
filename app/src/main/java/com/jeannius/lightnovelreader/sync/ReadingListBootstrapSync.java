@@ -1,0 +1,244 @@
+package com.jeannius.lightnovelreader.sync;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
+
+import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
+import com.jeannius.lightnovelreader.model.Novel;
+import com.jeannius.lightnovelreader.tts.TtsServerConfig;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class ReadingListBootstrapSync {
+    private static final String TAG = "ReadingListBootstrap";
+    private static final String PREFS_NAME = "tts_config";
+    private static final String KEY_SEEDED = "seeded_novel_urls_v1";
+    private static final String KEY_SEEDED_BASE_URL = "seeded_novel_urls_v1_base_url";
+
+    private static final AtomicBoolean bootstrapStarted = new AtomicBoolean(false);
+    private static final Object SEEDED_SET_LOCK = new Object();
+
+    @Nullable
+    private static ReadingPositionSyncClient testClient;
+    @Nullable
+    private static NovelSource testNovelSource;
+    @Nullable
+    private static String testBaseUrl;
+    @Nullable
+    private static SharedPreferences testPrefs;
+    private static boolean runInlineForTest = false;
+    private static Logger logger = new AndroidLogger();
+
+    interface NovelSource {
+        List<Novel> getReadingNovels();
+    }
+
+    interface Logger {
+        void d(String msg);
+        void i(String msg);
+        void w(String msg);
+        void w(String msg, Throwable t);
+        void e(String msg, Throwable t);
+    }
+
+    private static final class AndroidLogger implements Logger {
+        @Override public void d(String msg) { Log.d(TAG, msg); }
+        @Override public void i(String msg) { Log.i(TAG, msg); }
+        @Override public void w(String msg) { Log.w(TAG, msg); }
+        @Override public void w(String msg, Throwable t) { Log.w(TAG, msg, t); }
+        @Override public void e(String msg, Throwable t) { Log.e(TAG, msg, t); }
+    }
+
+    private ReadingListBootstrapSync() {}
+
+    public static void run(@NonNull Context context) {
+        if (!bootstrapStarted.compareAndSet(false, true)) {
+            return;
+        }
+        final Context appContext = context.getApplicationContext();
+        if (runInlineForTest) {
+            bootstrapThreadBody(appContext);
+            return;
+        }
+        Thread thread = new Thread(() -> bootstrapThreadBody(appContext), "ReadingListBootstrap");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void bootstrapThreadBody(@NonNull Context appContext) {
+        try {
+            String baseUrl = testBaseUrl != null
+                    ? testBaseUrl
+                    : TtsServerConfig.getInstance(appContext).getBaseUrl();
+            if (baseUrl == null || baseUrl.trim().isEmpty()) {
+                logger.w("ReadingListBootstrap: skipped no-base-url");
+                return;
+            }
+
+            SharedPreferences prefs = getPrefs(appContext);
+            String storedBaseUrl = prefs.getString(KEY_SEEDED_BASE_URL, null);
+            if (!java.util.Objects.equals(storedBaseUrl, baseUrl)) {
+                logger.i("ReadingListBootstrap: seeded-set baseUrl changed from=" + storedBaseUrl
+                        + " to=" + baseUrl + " — invalidating");
+                synchronized (SEEDED_SET_LOCK) {
+                    prefs.edit()
+                            .putStringSet(KEY_SEEDED, Collections.emptySet())
+                            .putString(KEY_SEEDED_BASE_URL, baseUrl)
+                            .apply();
+                }
+            }
+            Set<String> seeded;
+            synchronized (SEEDED_SET_LOCK) {
+                seeded = new HashSet<>(prefs.getStringSet(KEY_SEEDED, Collections.emptySet()));
+            }
+
+            List<Novel> readingNovels;
+            if (testNovelSource != null) {
+                readingNovels = testNovelSource.getReadingNovels();
+            } else {
+                NovelDatabaseHelper dbHelper = new NovelDatabaseHelper(appContext);
+                readingNovels = dbHelper.getNovelsByStatus(Novel.Status.READING);
+            }
+
+            Set<Novel> pending = new LinkedHashSet<>();
+            int alreadyCount = 0;
+            for (Novel novel : readingNovels) {
+                if (novel.getStatus() != Novel.Status.READING) {
+                    continue;
+                }
+                String chapterUrl = resolveChapterUrl(novel);
+                if (chapterUrl == null) {
+                    continue;
+                }
+                String novelUrl = NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
+                if (seeded.contains(novelUrl)) {
+                    alreadyCount++;
+                } else {
+                    pending.add(novel);
+                }
+            }
+
+            logger.i("ReadingListBootstrap: run pending=" + pending.size()
+                    + " already=" + alreadyCount + " baseUrl=" + baseUrl);
+
+            ReadingPositionSyncClient syncClient = testClient != null
+                    ? testClient
+                    : new ReadingPositionSyncClient(appContext, baseUrl);
+
+            int dispatched = 0;
+            for (Novel novel : pending) {
+                String title = novel.getTitle();
+                try {
+                    String chapterUrl = resolveChapterUrl(novel);
+                    String novelUrl = NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
+                    ReadingPositionSyncClient.SyncCallback callback = buildCallback(appContext, novelUrl);
+                    syncClient.syncPosition(novelUrl, title, chapterUrl, null, null, callback);
+                    dispatched++;
+                } catch (Throwable t) {
+                    logger.w("ReadingListBootstrap: skipped novel title=" + title
+                            + " reason=" + t.getClass().getSimpleName(), t);
+                }
+            }
+
+            logger.i("ReadingListBootstrap: done dispatched=" + dispatched);
+        } catch (Throwable t) {
+            logger.e("ReadingListBootstrap: aborted before enqueue", t);
+        }
+    }
+
+    @Nullable
+    private static String resolveChapterUrl(@NonNull Novel novel) {
+        String current = novel.getCurrentChapter();
+        if (current != null && !current.trim().isEmpty()) {
+            return current.trim();
+        }
+        String url = novel.getUrl();
+        if (url != null && !url.trim().isEmpty()) {
+            return url.trim();
+        }
+        return null;
+    }
+
+    private static ReadingPositionSyncClient.SyncCallback buildCallback(
+            @NonNull Context appContext, @NonNull String novelUrl) {
+        return (url, success, httpCode, error) -> {
+            try {
+                if (success) {
+                    SharedPreferences prefs = getPrefs(appContext);
+                    synchronized (SEEDED_SET_LOCK) {
+                        Set<String> current = new HashSet<>(
+                                prefs.getStringSet(KEY_SEEDED, Collections.emptySet()));
+                        current.add(url);
+                        prefs.edit().putStringSet(KEY_SEEDED, current).apply();
+                    }
+                    logger.d("ReadingListBootstrap: seeded novel=" + url);
+                } else {
+                    if (error != null) {
+                        logger.w("ReadingListBootstrap: failed novel=" + url + " httpCode=" + httpCode, error);
+                    } else {
+                        logger.w("ReadingListBootstrap: failed novel=" + url + " httpCode=" + httpCode);
+                    }
+                }
+            } catch (Throwable t) {
+                logger.w("ReadingListBootstrap: callback error novel=" + url, t);
+            }
+        };
+    }
+
+    @VisibleForTesting
+    static void setSyncClientForTest(@Nullable ReadingPositionSyncClient client) {
+        testClient = client;
+    }
+
+    @VisibleForTesting
+    static void setNovelSourceForTest(@Nullable NovelSource source) {
+        testNovelSource = source;
+    }
+
+    @VisibleForTesting
+    static void setBaseUrlForTest(@Nullable String baseUrl) {
+        testBaseUrl = baseUrl;
+    }
+
+    @VisibleForTesting
+    static void setPrefsForTest(@Nullable SharedPreferences prefs) {
+        testPrefs = prefs;
+    }
+
+    @VisibleForTesting
+    static void setLoggerForTest(@Nullable Logger l) {
+        logger = l != null ? l : new AndroidLogger();
+    }
+
+    private static SharedPreferences getPrefs(@NonNull Context appContext) {
+        return testPrefs != null
+                ? testPrefs
+                : appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    @VisibleForTesting
+    static void setRunInlineForTest(boolean inline) {
+        runInlineForTest = inline;
+    }
+
+    @VisibleForTesting
+    static void resetForTest() {
+        bootstrapStarted.set(false);
+        testClient = null;
+        testNovelSource = null;
+        testBaseUrl = null;
+        testPrefs = null;
+        runInlineForTest = false;
+        logger = new AndroidLogger();
+    }
+}

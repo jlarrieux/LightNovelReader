@@ -31,6 +31,10 @@ public class ReadingPositionSyncClient {
     private static final DateTimeFormatter TIMESTAMP_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
 
+    public interface SyncCallback {
+        void onResult(@NonNull String novelUrl, boolean success, int httpCode, @Nullable Throwable error);
+    }
+
     private final String baseUrl;
     private final String deviceId;
     private final OkHttpClient httpClient;
@@ -45,11 +49,27 @@ public class ReadingPositionSyncClient {
                 .build();
     }
 
+    ReadingPositionSyncClient(@NonNull String baseUrl, @NonNull String deviceId, @NonNull OkHttpClient httpClient) {
+        this.baseUrl = baseUrl;
+        this.deviceId = deviceId;
+        this.httpClient = httpClient;
+    }
+
     public void syncPosition(@NonNull String novelUrl,
                              @NonNull String novelTitle,
                              @NonNull String currentChapterUrl,
                              @Nullable String previousChapterUrl,
                              @Nullable String nextChapterUrl) {
+        syncPosition(novelUrl, novelTitle, currentChapterUrl, previousChapterUrl, nextChapterUrl, null);
+    }
+
+    public void syncPosition(@NonNull String novelUrl,
+                             @NonNull String novelTitle,
+                             @NonNull String currentChapterUrl,
+                             @Nullable String previousChapterUrl,
+                             @Nullable String nextChapterUrl,
+                             @Nullable SyncCallback callback) {
+        final String url = baseUrl + "/api/reading-position";
         try {
             JSONObject json = new JSONObject();
             json.put("novel_url", novelUrl);
@@ -60,7 +80,6 @@ public class ReadingPositionSyncClient {
             json.put("timestamp", TIMESTAMP_FORMAT.format(Instant.now()));
             json.put("device_id", deviceId);
 
-            String url = baseUrl + "/api/reading-position";
             Request request = new Request.Builder()
                     .url(url)
                     .post(RequestBody.create(json.toString(), JSON))
@@ -70,21 +89,31 @@ public class ReadingPositionSyncClient {
                 @Override
                 public void onFailure(@NonNull Call call, @NonNull IOException e) {
                     Log.w(TAG, "sync failed for " + url + " — " + e.getClass().getSimpleName());
+                    if (callback != null) {
+                        callback.onResult(novelUrl, false, -1, e);
+                    }
                 }
 
                 @Override
                 public void onResponse(@NonNull Call call, @NonNull Response response) {
                     int code = response.code();
                     response.close();
-                    if (code >= 200 && code < 300) {
+                    boolean success = code >= 200 && code < 300;
+                    if (success) {
                         Log.d(TAG, "sync " + url + " — " + code);
                     } else {
                         Log.w(TAG, "sync " + url + " — HTTP " + code);
                     }
+                    if (callback != null) {
+                        callback.onResult(novelUrl, success, code, null);
+                    }
                 }
             });
-        } catch (Exception e) {
-            Log.w(TAG, "failed to build sync request — " + e.getClass().getSimpleName());
+        } catch (Throwable t) {
+            Log.w(TAG, "failed to build sync request — " + t.getClass().getSimpleName());
+            if (callback != null) {
+                callback.onResult(novelUrl, false, -1, t);
+            }
         }
     }
 }
