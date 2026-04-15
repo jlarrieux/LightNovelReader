@@ -45,9 +45,10 @@ public class TtsPlaybackService extends Service {
 
     private static final String PREFS_NAME = "tts_config";
     private static final String PREF_PLAYBACK_SPEED = "tts_playback_speed";
-    private static final float DEFAULT_SPEED = 1.0f;
-    private static final float MIN_SPEED = 0.5f;
-    private static final float MAX_SPEED = 2.0f;
+    public static final float DEFAULT_SPEED = 1.0f;
+    public static final float MIN_SPEED = 0.5f;
+    public static final float MAX_SPEED = 3.0f;
+    public static final float SPEED_STEP = 0.05f;
 
     private ExoPlayer player;
     private MediaSession mediaSession;
@@ -217,11 +218,26 @@ public class TtsPlaybackService extends Service {
     }
 
     public void setSpeed(float speed) {
-        this.speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+        this.speed = clampSpeed(speed);
         if (player != null) {
             player.setPlaybackParameters(new PlaybackParameters(this.speed));
         }
         saveSpeed();
+    }
+
+    @androidx.annotation.VisibleForTesting
+    static float clampSpeed(float speed) {
+        if (Float.isNaN(speed) || Float.isInfinite(speed)) {
+            return DEFAULT_SPEED;
+        }
+        return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+    }
+
+    public static String formatSpeed(float speed) {
+        if (Math.round(speed * 100f) % 10 == 0) {
+            return String.format(java.util.Locale.US, "%.1fx", speed);
+        }
+        return String.format(java.util.Locale.US, "%.2fx", speed);
     }
 
     public void setSleepTimer(long durationMs) {
@@ -387,8 +403,12 @@ public class TtsPlaybackService extends Service {
 
     private void loadSpeed() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        speed = prefs.getFloat(PREF_PLAYBACK_SPEED, DEFAULT_SPEED);
-        speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
+        float stored = prefs.getFloat(PREF_PLAYBACK_SPEED, DEFAULT_SPEED);
+        if (Float.isNaN(stored) || Float.isInfinite(stored)) {
+            stored = DEFAULT_SPEED;
+            prefs.edit().putFloat(PREF_PLAYBACK_SPEED, stored).apply();
+        }
+        speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, stored));
     }
 
     private void saveSpeed() {

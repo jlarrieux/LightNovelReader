@@ -127,8 +127,7 @@ public class ReaderFragment extends Fragment {
     private TextView playbackTimeText;
     private ProgressBar playbackProgress;
     private TextView awaitingText;
-    private static final float[] SPEED_VALUES = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
-    private int currentSpeedIndex = 2;
+    private Float pendingPickerSpeed = null;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -137,6 +136,15 @@ public class ReaderFragment extends Fragment {
             playbackService = binder.getService();
             playbackService.setAudioCacheManager(TtsJobClient.getInstance(requireContext()).getAudioCacheManager());
             serviceBound = true;
+            // Drain any uncommitted picker speed before reading getSpeed, so the label
+            // reflects the freshly-applied value rather than the service's prior speed.
+            if (pendingPickerSpeed != null) {
+                playbackService.setSpeed(pendingPickerSpeed);
+                pendingPickerSpeed = null;
+            }
+            if (speedButton != null) {
+                speedButton.setText(TtsPlaybackService.formatSpeed(playbackService.getSpeed()));
+            }
             playbackStateListener = new PlaybackStateListener() {
                 @Override
                 public void onPlaybackStateChanged(TtsPlaybackState state, String chapterUrl) {
@@ -794,12 +802,29 @@ public class ReaderFragment extends Fragment {
             }
         });
         speedButton.setOnClickListener(v -> {
-            if (!serviceBound || playbackService == null) return;
-            currentSpeedIndex = (currentSpeedIndex + 1) % SPEED_VALUES.length;
-            float newSpeed = SPEED_VALUES[currentSpeedIndex];
-            playbackService.setSpeed(newSpeed);
-            speedButton.setText(String.format("%.1fx", newSpeed));
+            float initial;
+            if (pendingPickerSpeed != null) {
+                initial = pendingPickerSpeed;
+            } else if (playbackService != null) {
+                initial = playbackService.getSpeed();
+            } else {
+                initial = TtsPlaybackService.DEFAULT_SPEED;
+            }
+            SpeedPickerDialogFragment.newInstance(initial)
+                    .show(getParentFragmentManager(), "speed_picker");
         });
+        getParentFragmentManager().setFragmentResultListener(
+                SpeedPickerDialogFragment.RESULT_KEY, getViewLifecycleOwner(),
+                (key, bundle) -> {
+                    float speed = bundle.getFloat(SpeedPickerDialogFragment.RESULT_SPEED);
+                    speedButton.setText(TtsPlaybackService.formatSpeed(speed));
+                    if (playbackService != null) {
+                        playbackService.setSpeed(speed);
+                        pendingPickerSpeed = null;
+                    } else {
+                        pendingPickerSpeed = speed;
+                    }
+                });
         sleepButton.setOnClickListener(v -> {
             if (!serviceBound || playbackService == null) return;
             PopupMenu popup = new PopupMenu(requireContext(), v);
@@ -891,14 +916,7 @@ public class ReaderFragment extends Fragment {
     private void restorePlaybackUI() {
         if (!serviceBound || playbackService == null || !isAdded()) return;
         TtsPlaybackState state = playbackService.getPlaybackState();
-        float spd = playbackService.getSpeed();
-        for (int i = 0; i < SPEED_VALUES.length; i++) {
-            if (Math.abs(SPEED_VALUES[i] - spd) < 0.01f) {
-                currentSpeedIndex = i;
-                break;
-            }
-        }
-        speedButton.setText(String.format("%.1fx", spd));
+        speedButton.setText(TtsPlaybackService.formatSpeed(playbackService.getSpeed()));
         updatePlaybackUI(state, playbackService.getCurrentChapterUrl());
     }
 
@@ -925,6 +943,14 @@ public class ReaderFragment extends Fragment {
         cloudBackupManager.backupToCloudIfSignedIn(databaseHelper, getActivity());
     }
     
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (playbackService != null && speedButton != null) {
+            speedButton.setText(TtsPlaybackService.formatSpeed(playbackService.getSpeed()));
+        }
+    }
+
     @Override
     public void onDestroyView() {
         if (prefetcher != null) {
