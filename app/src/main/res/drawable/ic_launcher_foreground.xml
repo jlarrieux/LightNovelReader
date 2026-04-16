@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome (single fill color #FFFFFFFF). All geometry inside the
+         central 66x66 safe zone (21..87) per Material 3 adaptive-icon spec. -->
+    <!-- Left page of the open book -->
+    <path
+        android:pathData="M54,32 L54,80 L36,76 Q28,74 28,68 L28,40 Q28,34 36,36 L54,32 Z"
+        android:fillColor="#FFFFFFFF"/>
+    <!-- Right page -->
+    <path
+        android:pathData="M54,32 L54,80 L72,76 Q80,74 80,68 L80,40 Q80,34 72,36 L54,32 Z"
+        android:fillColor="#FFFFFFFF"/>
+    <!-- Audio waveform traced through the book spine area, also monochrome -->
+    <path
+        android:pathData="M32,56 L36,56 L36,58 L40,58 L40,50 L44,50 L44,62 L48,62 L48,46 L52,46 L52,56 L56,56 L56,46 L60,46 L60,62 L64,62 L64,50 L68,50 L68,58 L72,58 L72,56 L76,56"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

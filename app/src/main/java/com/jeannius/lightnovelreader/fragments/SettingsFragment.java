@@ -139,8 +139,19 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
         setupButtonListeners();
         setupTtsSettings();
         checkGoogleSignInStatus();
-        
+
         return view;
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        view.findViewById(R.id.about_entry).setOnClickListener(v ->
+            getParentFragmentManager().beginTransaction()
+                .replace(R.id.fragment_container, new AboutFragment())
+                .addToBackStack(null)
+                .commit()
+        );
     }
     
     private void loadData() {

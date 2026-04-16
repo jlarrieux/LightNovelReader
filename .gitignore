@@ -52,3 +52,4 @@ google-services.json
 # Hermes coordination
 .hermes.json
 .hermes/
+.superpowers/
