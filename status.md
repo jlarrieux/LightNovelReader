@@ -47,8 +47,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
 | 2 | T006b prefetch and offline queue never submit `6b123b41e4eab86c17c9a540` | unblocked |
 | 3 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
 | 4 | T005 Royal Road novel URL `6b0e4fecd9d3a639dc33205b` | unblocked |
-| 5 | T001a server validator `6b1224c982579c0b8b0226c7` (pipeline project) | blocked by `6b12c263c32124220d24213f` |
-| 6 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | blocked by T001a |
+| 5 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | unblocked (server validator T001a `6b1224c982579c0b8b0226c7` is done, read 2026-12-04) |
 | last | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by T005, T006b, T001b, `6b12a8b8106fd0856c0f83fb` |
 
 ## Findings and risks
