@@ -57,9 +57,11 @@ public class TtsPlaybackService extends Service {
     public static final String ACTION_SKIP_FORWARD = "com.jeannius.lightnovelreader.ACTION_SKIP_FORWARD";
     public static final String ACTION_NOTIFICATION_DISMISSED = "com.jeannius.lightnovelreader.ACTION_NOTIFICATION_DISMISSED";
 
-    private static final SessionCommand SESSION_COMMAND_SKIP_BACKWARD =
+    // SessionCommand construction depends on Android Bundle state. Keep these per-service
+    // instances so loading this class for pure JVM helpers does not execute Media3 code.
+    private final SessionCommand SESSION_COMMAND_SKIP_BACKWARD =
             new SessionCommand("com.jeannius.lightnovelreader.SESSION_SKIP_BACKWARD", Bundle.EMPTY);
-    private static final SessionCommand SESSION_COMMAND_SKIP_FORWARD =
+    private final SessionCommand SESSION_COMMAND_SKIP_FORWARD =
             new SessionCommand("com.jeannius.lightnovelreader.SESSION_SKIP_FORWARD", Bundle.EMPTY);
 
     private static final String PREFS_NAME = "tts_config";
