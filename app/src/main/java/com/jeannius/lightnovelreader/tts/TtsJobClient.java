@@ -446,37 +446,39 @@ public class TtsJobClient {
                 completeNotReady(future);
                 return;
             }
-            Request request = new Request.Builder().url(url).build();
-            try (Response response = httpClient.newCall(request).execute()) {
-                int code = response.code();
-                if (code == 200) {
-                    handle200Response(response, chapterUrl, idempotencyKey, outFile, future);
-                    return;
-                }
-                if (code == 404) {
-                    // Cancellation guard BEFORE spending body-read I/O.
-                    if (future.isCancelled()) {
+            try {
+                Request request = new Request.Builder().url(url).build();
+                try (Response response = httpClient.newCall(request).execute()) {
+                    int code = response.code();
+                    if (code == 200) {
+                        handle200Response(response, chapterUrl, idempotencyKey, outFile, future);
                         return;
                     }
-                    String body = response.body() != null ? response.body().string() : "";
-                    if (body.contains("audio_file_missing")) {
-                        JeanniusLogger.log(TAG, "[WARN] prerender MISS_FILE_MISSING for " + chapterUrl);
-                    } else if (body.contains("chapter_not_found")) {
-                        JeanniusLogger.log(TAG, "[INFO] prerender MISS_NO_DOCUMENT for " + chapterUrl);
-                    } else {
-                        JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (404, body=" + excerpt(body) + ") for " + chapterUrl);
+                    if (code == 404) {
+                        // Cancellation guard BEFORE spending body-read I/O.
+                        if (future.isCancelled()) {
+                            return;
+                        }
+                        String body = response.body() != null ? response.body().string() : "";
+                        if (body.contains("audio_file_missing")) {
+                            JeanniusLogger.log(TAG, "[WARN] prerender MISS_FILE_MISSING for " + chapterUrl);
+                        } else if (body.contains("chapter_not_found")) {
+                            JeanniusLogger.log(TAG, "[INFO] prerender MISS_NO_DOCUMENT for " + chapterUrl);
+                        } else {
+                            JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (404, body=" + excerpt(body) + ") for " + chapterUrl);
+                        }
+                        completeNotReady(future);
+                        return;
                     }
+                    // Any other HTTP status — 3xx, 400, 401, 403, 429, 5xx, 418, etc.
+                    String body = "";
+                    try {
+                        if (response.body() != null) body = response.body().string();
+                    } catch (IOException ignored) {
+                    }
+                    JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (code=" + code + ", body=" + excerpt(body) + ") for " + chapterUrl);
                     completeNotReady(future);
-                    return;
                 }
-                // Any other HTTP status — 3xx, 400, 401, 403, 429, 5xx, 418, etc.
-                String body = "";
-                try {
-                    if (response.body() != null) body = response.body().string();
-                } catch (IOException ignored) {
-                }
-                JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (code=" + code + ", body=" + excerpt(body) + ") for " + chapterUrl);
-                completeNotReady(future);
             } catch (SocketException | UnknownHostException | SocketTimeoutException e) {
                 // Clean partial response data before returning the typed Play result.
                 if (outFile.exists()) outFile.delete();

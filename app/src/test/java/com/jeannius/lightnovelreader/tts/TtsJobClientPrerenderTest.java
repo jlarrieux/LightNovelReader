@@ -57,6 +57,7 @@ public class TtsJobClientPrerenderTest {
     private TtsOfflineQueue offlineQueue;
     private AudioCacheManager cacheManager;
     private File cacheDir;
+    private SharedPreferences prefs;
 
     @Before
     public void setUp() throws Exception {
@@ -72,7 +73,7 @@ public class TtsJobClientPrerenderTest {
         when(context.getCacheDir()).thenReturn(contextCacheDir);
         when(context.getApplicationContext()).thenReturn(context);
 
-        SharedPreferences prefs = mock(SharedPreferences.class);
+        prefs = mock(SharedPreferences.class);
         String baseUrl = server.url("/").toString();
         if (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
         when(prefs.getString(anyString(), anyString())).thenReturn(baseUrl);
@@ -156,6 +157,16 @@ public class TtsJobClientPrerenderTest {
         assertEquals(0, offlineQueue.getQueuedCount());
         assertEquals(TtsOfflineQueue.ConnectivityState.CONNECTED,
                 offlineQueue.getConnectivityState());
+    }
+
+    @Test
+    public void invalidLookupUrlConstructionReturnsNotReadyWithoutRequestOrQueueWrite() throws Exception {
+        when(prefs.getString(anyString(), anyString())).thenReturn("not a valid URL");
+
+        assertNotReady(client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER));
+
+        assertEquals(0, server.getRequestCount());
+        assertEquals(0, offlineQueue.getQueuedCount());
     }
 
     @Test
