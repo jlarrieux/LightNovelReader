@@ -2,9 +2,7 @@
 
 ## Purpose
 Defines requirements for the playback control UI in ReaderFragment — control bar visibility, speed button, sleep timer, progress display, and cache status indicators.
-
 ## Requirements
-
 ### Requirement: Playback control bar in ReaderFragment
 A horizontal `LinearLayout` SHALL be inserted between the navigation buttons and the notes section. It contains: Play/Pause `ImageButton`, Speed `Button` (displays current speed, opens `SpeedPickerDialogFragment` on tap), Sleep timer `ImageButton` (dropdown for duration selection), horizontal determinate `ProgressBar`, and position/duration `TextView`. The bar is `GONE` by default and becomes `VISIBLE` when the service is bound and has an active session (state != STOPPED).
 
@@ -170,3 +168,19 @@ A visual indicator SHALL show whether the current chapter has cached audio. Fill
 #### Scenario: Cache status updates on generation complete
 - **WHEN** `StateListener` delivers READY for current chapter
 - **THEN** icon updates from outline to filled
+
+### Requirement: Reader playback bar offers fixed 30-second skips
+While the playback control bar is visible, `ReaderFragment` SHALL show labeled, accessible backward and forward controls for 30 seconds. Each control SHALL call the corresponding `TtsPlaybackService` action, which applies the shared bounded chapter-seeking behavior defined by `exoplayer-playback`. The controls SHALL be available with the existing active playback bar during PLAYING and PAUSED states, and SHALL be hidden when the bar is hidden for STOPPED playback.
+
+#### Scenario: Reader controls are available with active playback
+- **WHEN** playback is PLAYING or PAUSED and the playback control bar is visible
+- **THEN** the bar shows labeled backward and forward 30-second controls alongside the existing controls
+
+#### Scenario: Reader backward control clamps at the chapter start
+- **WHEN** the user taps backward 30 seconds while the current chapter position is less than 30 seconds
+- **THEN** `ReaderFragment` requests the service's backward skip and playback remains at the start of that chapter
+
+#### Scenario: Reader forward control clamps at the chapter end
+- **WHEN** the user taps forward 30 seconds and the target reaches or exceeds the current chapter duration
+- **THEN** `ReaderFragment` requests the service's forward skip, which applies the existing chapter-completion behavior without selecting another chapter
+
