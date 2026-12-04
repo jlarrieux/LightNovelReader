@@ -69,6 +69,7 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 
 public class ReaderFragment extends Fragment {
@@ -537,12 +538,15 @@ public class ReaderFragment extends Fragment {
                 String cacheKey = TtsJobClient.buildIdempotencyKey(chapterUrl, text, TtsJobClient.VOICE);
                 AudioCacheManager cacheManager = client.getAudioCacheManager();
 
-                if (cacheManager.has(cacheKey) && serviceBound && playbackService != null) {
-                    checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
+                if (cacheManager.has(cacheKey)) {
+                    if (serviceBound && playbackService != null) {
+                        checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
+                    }
                     return;
                 }
 
-                client.submitAndPoll(text, chapterUrl).thenAcceptAsync(file -> {
+                loadingLayout.setVisibility(View.GONE);
+                client.fetchPrerenderedAudio(text, chapterUrl).thenAcceptAsync(file -> {
                     if (!isAdded()) return;
                     String readyKey = TtsJobClient.buildIdempotencyKey(chapterUrl, text, TtsJobClient.VOICE);
                     if (serviceBound && playbackService != null) {
@@ -556,10 +560,11 @@ public class ReaderFragment extends Fragment {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                     requireActivity().runOnUiThread(() -> {
                         if (!isAdded()) return;
-                        if (cause instanceof TtsJobClient.TtsOfflineEnqueuedException) {
-                            toastUser("Queued for when online");
-                        } else if (cause instanceof TtsJobClient.TtsQueueFullException) {
-                            toastUser("Too many chapters queued \u2014 connect to drain");
+                        if (cause instanceof CancellationException) {
+                            return;
+                        } else if (cause instanceof TtsJobClient.TtsNotReadyException) {
+                            loadingLayout.setVisibility(View.GONE);
+                            toastUser("not ready yet");
                         } else {
                             ttsProviderManager.suggestFallback(requireContext(),
                                     cause.getMessage(),

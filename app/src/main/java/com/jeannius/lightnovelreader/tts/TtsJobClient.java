@@ -33,11 +33,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -79,51 +76,16 @@ public class TtsJobClient {
     private final CopyOnWriteArrayList<CompletableFuture<?>> activeFutures = new CopyOnWriteArrayList<>();
     private final Set<String> activeJobIds = java.util.Collections.synchronizedSet(new HashSet<>());
 
-    /** Sentinel file identity signalling "pre-rendered lookup missed — fall through to on-demand". */
-    private static final File FALL_THROUGH = new File("");
-
-    /**
-     * Executor used for the pre-rendered-lookup compose chain's handleAsync/thenComposeAsync stages.
-     * Defaults to ioExecutor; tests override this to a pausable executor so they can inject
-     * cancellation between stages (see TtsJobClientPrerenderTest §5.20 pattern).
-     */
     @VisibleForTesting
-    Executor chainExecutor;
+    volatile Runnable beforePrerenderCacheCommitForTesting;
 
-    /**
-     * Test-observable flag set by handle200Response after the body-stream copy loop completes.
-     * Used by §5.5 to assert that the tmp file was physically created before the zero-byte
-     * guard deleted it. Set to true iff the copy-loop exited normally and the tmp path was
-     * written (possibly with zero bytes). Null in production-only code paths.
-     */
     @VisibleForTesting
-    volatile Boolean lastTmpCreatedAfterCopy;
-
-    /**
-     * Test-observable reason string assigned on the miss-classification path (one of
-     * "MISS_NO_DOCUMENT", "MISS_FILE_MISSING", "MISS_MALFORMED") right before the
-     * completeExceptionally(PrerenderMissException(...)) call. Used by §5.9 to assert the
-     * 404 ordering rule resolves audio_file_missing before chapter_not_found. Null in
-     * non-miss paths.
-     */
-    @VisibleForTesting
-    volatile String lastMissReason;
-
-    /** Package-private sentinel carrying a miss-reason tag for log context only. */
-    @VisibleForTesting
-    static final class PrerenderMissException extends Exception {
-        final String reason;
-        PrerenderMissException(String reason) {
-            super(reason);
-            this.reason = reason;
-        }
-    }
+    volatile Runnable afterPrerenderCacheCommitForTesting;
 
     private TtsJobClient(Context context) {
         this.httpClient = URLHandler.getClient();
         this.pollExecutor = Executors.newScheduledThreadPool(2);
         this.ioExecutor = Executors.newSingleThreadExecutor();
-        this.chainExecutor = this.ioExecutor;
         this.serverConfig = TtsServerConfig.getInstance(context);
         this.cacheDir = new File(context.getCacheDir(), "tts_audio");
         this.cacheDir.mkdirs();
@@ -138,7 +100,6 @@ public class TtsJobClient {
         this.httpClient = URLHandler.getClient();
         this.pollExecutor = Executors.newScheduledThreadPool(2);
         this.ioExecutor = Executors.newSingleThreadExecutor();
-        this.chainExecutor = this.ioExecutor;
         this.serverConfig = TtsServerConfig.getInstance(context);
         this.cacheDir = new File(context.getCacheDir(), "tts_audio");
         this.cacheDir.mkdirs();
@@ -446,112 +407,33 @@ public class TtsJobClient {
         return future;
     }
 
-    public CompletableFuture<File> submitAndPoll(String text, String chapterUrl) {
+    public CompletableFuture<File> fetchPrerenderedAudio(String text, String chapterUrl) {
         String idempotencyKey = buildIdempotencyKey(chapterUrl, text, VOICE);
+        PrerenderFuture future = new PrerenderFuture();
+        trackFuture(future);
 
         TtsOfflineQueue.ConnectivityState connState = offlineQueue.getConnectivityState();
-        JeanniusLogger.log(TAG, "submitAndPoll: connState=" + connState + " url=" + chapterUrl);
+        JeanniusLogger.log(TAG, "fetchPrerenderedAudio: connState=" + connState + " url=" + chapterUrl);
         if (connState != TtsOfflineQueue.ConnectivityState.CONNECTED) {
-            JeanniusLogger.log(TAG, "submitAndPoll: NOT CONNECTED, enqueuing offline");
-            return enqueueOffline(chapterUrl, text, idempotencyKey);
+            future.completeExceptionally(new TtsNotReadyException());
+            return future;
         }
 
-        @SuppressWarnings("unchecked")
-        final CompletableFuture<File>[] outerRef = new CompletableFuture[1];
-        CompletableFuture<File> outer = lookupPrerendered(chapterUrl, idempotencyKey)
-                .handleAsync((file, ex) -> {
-                    if (ex != null) {
-                        Throwable cause = (ex instanceof CompletionException && ex.getCause() != null)
-                                ? ex.getCause() : ex;
-                        if (cause instanceof PrerenderMissException) {
-                            return FALL_THROUGH;
-                        }
-                        // Re-throw connectivity exceptions so the downstream .exceptionally() handler
-                        // routes to the offline queue unchanged. Wrap in CompletionException so the
-                        // handler's ex.getCause() peel finds the raw SocketException/etc.
-                        throw new CompletionException(cause);
-                    }
-                    return file;
-                }, chainExecutor)
-                .thenComposeAsync(file -> {
-                    // §4.4 cancellation guard — MUST be the first statement inside this lambda.
-                    if (outerRef[0] != null && outerRef[0].isCancelled()) {
-                        return CompletableFuture.failedFuture(new CancellationException());
-                    }
-                    if (file == FALL_THROUGH) {
-                        return onFallThrough(text, chapterUrl, idempotencyKey);
-                    }
-                    return CompletableFuture.completedFuture(file);
-                }, chainExecutor)
-                .exceptionally(ex -> {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    Throwable rootCause = cause.getCause();
-                    boolean isConnectivityError =
-                            cause instanceof SocketException ||
-                            cause instanceof UnknownHostException ||
-                            cause instanceof SocketTimeoutException ||
-                            (rootCause instanceof SocketException) ||
-                            (rootCause instanceof UnknownHostException) ||
-                            (rootCause instanceof SocketTimeoutException);
-                    if (isConnectivityError) {
-                        TtsOfflineQueue.EnqueueResult result = offlineQueue.enqueue(
-                                chapterUrl, text, VOICE, idempotencyKey);
-                        offlineQueue.notifySubmitFailed();
-                        switch (result) {
-                            case SUCCESS:
-                                throw new CompletionException(new TtsOfflineEnqueuedException());
-                            case QUEUE_FULL:
-                                throw new CompletionException(new TtsQueueFullException());
-                            default:
-                                throw new CompletionException(new IOException("Queue write failed"));
-                        }
-                    }
-                    throw (ex instanceof RuntimeException) ?
-                            (RuntimeException) ex :
-                            new CompletionException(ex);
-                });
-        outerRef[0] = outer;
-        return outer;
+        runPrerenderLookup(chapterUrl, idempotencyKey, future);
+        return future;
     }
 
-    /**
-     * Runs the existing on-demand synthesis chain (POST /api/tts/jobs → poll /status → GET /audio).
-     * Extracted so the pre-rendered lookup can fall through to it on miss, and so tests can spy.
-     */
-    @VisibleForTesting
-    CompletableFuture<File> onFallThrough(String text, String chapterUrl, String idempotencyKey) {
-        return submitJob(text, chapterUrl)
-                .thenCompose(job -> {
-                    activeJobIds.add(job.getJobId());
-                    if (job.getStatus() == TtsJobStatus.COMPLETED) {
-                        activeJobIds.remove(job.getJobId());
-                        return downloadAudio(job.getJobId(), idempotencyKey);
-                    }
-                    return pollUntilTerminal(job.getJobId())
-                            .thenCompose(polledJob -> {
-                                activeJobIds.remove(polledJob.getJobId());
-                                if (polledJob.getStatus() == TtsJobStatus.COMPLETED) {
-                                    return downloadAudio(polledJob.getJobId(), idempotencyKey);
-                                }
-                                CompletableFuture<File> failed = new CompletableFuture<>();
-                                String error = polledJob.getError() != null ? polledJob.getError() : "Job failed";
-                                if (polledJob.getStatus() == TtsJobStatus.UNKNOWN) {
-                                    error = "Unexpected server response";
-                                }
-                                failed.completeExceptionally(new TtsJobException(error));
-                                return failed;
-                            });
-                });
+    private static final class PrerenderFuture extends CompletableFuture<File> {
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            synchronized (this) {
+                return super.cancel(mayInterruptIfRunning);
+            }
+        }
     }
 
-    /**
-     * Issues GET /api/tts/prerendered-audio?chapter_url=<encoded> and dispatches the response
-     * per the spec's five-outcome taxonomy (HIT / MISS_NO_DOCUMENT / MISS_FILE_MISSING /
-     * MISS_MALFORMED / OFFLINE). See openspec/specs/tts-job-client/spec.md for the full contract.
-     */
-    @VisibleForTesting
-    CompletableFuture<File> lookupPrerendered(String chapterUrl, String idempotencyKey) {
-        CompletableFuture<File> future = new CompletableFuture<>();
+    private void runPrerenderLookup(String chapterUrl, String idempotencyKey,
+                                    CompletableFuture<File> future) {
         ioExecutor.execute(() -> {
             File outFile = new File(cacheDir, idempotencyKey + ".opus.tmp");
             String url;
@@ -561,9 +443,7 @@ public class TtsJobClient {
             } catch (java.io.UnsupportedEncodingException e) {
                 // UTF-8 is guaranteed by every JVM; this branch is unreachable but required
                 // by the String-overload's checked-exception signature.
-                PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-                if (future.isCancelled()) return;
-                future.completeExceptionally(missEx);
+                completeNotReady(future);
                 return;
             }
             Request request = new Request.Builder().url(url).build();
@@ -579,21 +459,14 @@ public class TtsJobClient {
                         return;
                     }
                     String body = response.body() != null ? response.body().string() : "";
-                    PrerenderMissException missEx;
                     if (body.contains("audio_file_missing")) {
                         JeanniusLogger.log(TAG, "[WARN] prerender MISS_FILE_MISSING for " + chapterUrl);
-                        missEx = new PrerenderMissException("MISS_FILE_MISSING");
                     } else if (body.contains("chapter_not_found")) {
                         JeanniusLogger.log(TAG, "[INFO] prerender MISS_NO_DOCUMENT for " + chapterUrl);
-                        missEx = new PrerenderMissException("MISS_NO_DOCUMENT");
                     } else {
                         JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (404, body=" + excerpt(body) + ") for " + chapterUrl);
-                        missEx = new PrerenderMissException("MISS_MALFORMED");
                     }
-                    lastMissReason = missEx.reason;
-                    // §4.3 cancellation guard — immediately before completeExceptionally.
-                    if (future.isCancelled()) return;
-                    future.completeExceptionally(missEx);
+                    completeNotReady(future);
                     return;
                 }
                 // Any other HTTP status — 3xx, 400, 401, 403, 429, 5xx, 418, etc.
@@ -603,55 +476,43 @@ public class TtsJobClient {
                 } catch (IOException ignored) {
                 }
                 JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (code=" + code + ", body=" + excerpt(body) + ") for " + chapterUrl);
-                PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-                // §4.3 cancellation guard — immediately before completeExceptionally.
-                if (future.isCancelled()) return;
-                future.completeExceptionally(missEx);
+                completeNotReady(future);
             } catch (SocketException | UnknownHostException | SocketTimeoutException e) {
-                // OFFLINE — propagate raw, unwrapped. Clean any partial tmp file.
+                // Clean partial response data before returning the typed Play result.
                 if (outFile.exists()) outFile.delete();
-                future.completeExceptionally(e);
+                if (!future.isCancelled()) {
+                    future.completeExceptionally(new TtsNotReadyException());
+                }
             } catch (IOException e) {
-                // Plain IOException (non-connectivity subtype) → MISS_MALFORMED, fall through to on-demand.
                 if (outFile.exists()) outFile.delete();
                 JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (IOException " + e.getClass().getSimpleName() + ": " + e.getMessage() + ") for " + chapterUrl);
-                PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-                if (future.isCancelled()) return;
-                future.completeExceptionally(missEx);
+                completeNotReady(future);
             } catch (Throwable t) {
                 // Any other unexpected throwable → MISS_MALFORMED.
                 if (outFile.exists()) outFile.delete();
                 JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (" + t.getClass().getSimpleName() + ": " + t.getMessage() + ") for " + chapterUrl);
-                PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-                if (future.isCancelled()) return;
-                future.completeExceptionally(missEx);
+                completeNotReady(future);
             }
         });
-        return future;
     }
 
     /**
      * Dispatches a 200 response: validates Content-Type + non-null body + non-zero bytes, streams
      * to the cache via audioCacheManager.storeAudio(...) on HIT, or completes the future
-     * exceptionally with PrerenderMissException("MISS_MALFORMED") on any 200-branch validation
+     * exceptionally with TtsNotReadyException on any 200-branch validation
      * failure. Honors future.isCancelled() on every 8192-byte copy-loop iteration.
      */
-    @VisibleForTesting
-    void handle200Response(Response response, String chapterUrl, String idempotencyKey,
-                           File outFile, CompletableFuture<File> future) {
+    private void handle200Response(Response response, String chapterUrl, String idempotencyKey,
+                                   File outFile, CompletableFuture<File> future) {
         if (response.body() == null) {
             JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (200, null body) for " + chapterUrl);
-            PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-            if (future.isCancelled()) return;
-            future.completeExceptionally(missEx);
+            completeNotReady(future);
             return;
         }
         String ct = response.header("Content-Type");
         if (ct == null || !ct.toLowerCase(Locale.ROOT).startsWith("audio/ogg")) {
             JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (200, content-type=" + ct + ") for " + chapterUrl);
-            PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-            if (future.isCancelled()) return;
-            future.completeExceptionally(missEx);
+            completeNotReady(future);
             return;
         }
         try (InputStream in = response.body().byteStream();
@@ -666,62 +527,67 @@ public class TtsJobClient {
                 }
                 out.write(buffer, 0, bytesRead);
             }
-            // Post-copy test-observable marker: the tmp file was physically created.
-            lastTmpCreatedAfterCopy = outFile.exists();
         } catch (SocketException | UnknownHostException | SocketTimeoutException e) {
             if (outFile.exists()) outFile.delete();
-            future.completeExceptionally(e);
+            if (!future.isCancelled()) {
+                future.completeExceptionally(new TtsNotReadyException());
+            }
             return;
         } catch (IOException e) {
             if (outFile.exists()) outFile.delete();
             JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (200 IOException " + e.getClass().getSimpleName() + ": " + e.getMessage() + ") for " + chapterUrl);
-            PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-            if (future.isCancelled()) return;
-            future.completeExceptionally(missEx);
+            completeNotReady(future);
             return;
         }
         if (outFile.length() == 0) {
             outFile.delete();
             JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (200, zero-byte body) for " + chapterUrl);
-            PrerenderMissException missEx = new PrerenderMissException("MISS_MALFORMED");
-            if (future.isCancelled()) return;
-            future.completeExceptionally(missEx);
+            completeNotReady(future);
+            return;
+        }
+        Runnable beforeCommit = beforePrerenderCacheCommitForTesting;
+        if (beforeCommit != null) beforeCommit.run();
+        if (future.isCancelled()) {
+            outFile.delete();
             return;
         }
         try {
-            File stored = audioCacheManager.storeAudio(idempotencyKey, outFile);
+            File stored;
+            synchronized (future) {
+                if (future.isCancelled()) {
+                    outFile.delete();
+                    return;
+                }
+                stored = audioCacheManager.storeAudio(idempotencyKey, outFile);
+            }
             JeanniusLogger.log(TAG, "[INFO] prerender HIT for " + chapterUrl);
-            future.complete(stored);
+            Runnable afterCommit = afterPrerenderCacheCommitForTesting;
+            if (afterCommit != null) afterCommit.run();
+            boolean completed;
+            synchronized (future) {
+                completed = future.complete(stored);
+            }
+            if (!completed) {
+                try {
+                    audioCacheManager.removeAudio(idempotencyKey);
+                } catch (IOException cleanupEx) {
+                    JeanniusLogger.log(TAG, "Failed to remove cancelled prerender cache entry: " + cleanupEx.getMessage());
+                }
+            }
         } catch (IOException storeEx) {
             outFile.delete();
             future.completeExceptionally(new TtsJobException("Cache store failed: " + storeEx.getMessage(), storeEx));
         }
     }
 
+    private static void completeNotReady(CompletableFuture<File> future) {
+        if (future.isCancelled()) return;
+        future.completeExceptionally(new TtsNotReadyException());
+    }
+
     private static String excerpt(String body) {
         if (body == null) return "";
         return body.length() > 256 ? body.substring(0, 256) : body;
-    }
-
-    private CompletableFuture<File> enqueueOffline(String chapterUrl, String text,
-                                                    String idempotencyKey) {
-        TtsOfflineQueue.EnqueueResult result = offlineQueue.enqueue(
-                chapterUrl, text, VOICE, idempotencyKey);
-        CompletableFuture<File> future = new CompletableFuture<>();
-        switch (result) {
-            case SUCCESS:
-                future.completeExceptionally(new TtsOfflineEnqueuedException());
-                break;
-            case QUEUE_FULL:
-                future.completeExceptionally(new TtsQueueFullException());
-                break;
-            case EXPIRED_ENTRY:
-            case IO_ERROR:
-            default:
-                future.completeExceptionally(new IOException("Queue write failed"));
-                break;
-        }
-        return future;
     }
 
     public void cancelJob(String jobId) {
@@ -910,6 +776,10 @@ public class TtsJobClient {
 
     public static class TtsTextTooLargeException extends TtsJobException {
         public TtsTextTooLargeException(String message) { super(message); }
+    }
+
+    public static class TtsNotReadyException extends TtsJobException {
+        public TtsNotReadyException() { super("not ready yet"); }
     }
 
     public static class TtsOfflineEnqueuedException extends TtsJobException {

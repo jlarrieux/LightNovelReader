@@ -251,6 +251,52 @@ public class AudioCacheManagerTest {
         assertEquals(200, mgr.getTotalSize());
     }
 
+    @Test
+    public void removeAudio_trackedEntryUpdatesFileAccountingAndMetadataOnce() throws Exception {
+        createAudioFile("remove", 100);
+        createAudioFile("keep", 75);
+        writeMetadata("{\"remove\":{\"size\":100,\"lastAccess\":1000},"
+                + "\"keep\":{\"size\":75,\"lastAccess\":2000}}");
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+
+        assertTrue(mgr.removeAudio("remove"));
+
+        assertFalse(new File(cacheDir, "remove.opus").exists());
+        assertTrue(new File(cacheDir, "keep.opus").exists());
+        assertEquals(75, mgr.getTotalSize());
+        assertEquals(1, mgr.getEntryCount());
+        assertEquals(0, mgr.getOrphanCount());
+        String metadata = new String(java.nio.file.Files.readAllBytes(metaFile.toPath()),
+                StandardCharsets.UTF_8);
+        assertFalse(metadata.contains("remove"));
+        assertTrue(metadata.contains("keep"));
+
+        assertFalse(mgr.removeAudio("remove"));
+        assertEquals(75, mgr.getTotalSize());
+        assertEquals(1, mgr.getEntryCount());
+    }
+
+    @Test
+    public void removeAudio_orphanEntryUpdatesOrphanAccountingAndMetadata() throws Exception {
+        createAudioFile("orphan", 120);
+        createAudioFile("tracked", 80);
+        writeMetadata("{\"tracked\":{\"size\":80,\"lastAccess\":1000}}");
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        assertEquals(1, mgr.getOrphanCount());
+
+        assertTrue(mgr.removeAudio("orphan"));
+
+        assertFalse(new File(cacheDir, "orphan.opus").exists());
+        assertTrue(new File(cacheDir, "tracked.opus").exists());
+        assertEquals(80, mgr.getTotalSize());
+        assertEquals(1, mgr.getEntryCount());
+        assertEquals(0, mgr.getOrphanCount());
+        String metadata = new String(java.nio.file.Files.readAllBytes(metaFile.toPath()),
+                StandardCharsets.UTF_8);
+        assertTrue(metadata.contains("tracked"));
+        assertFalse(metadata.contains("orphan"));
+    }
+
     // ============================================================
     // T2: touchAccess
     // ============================================================

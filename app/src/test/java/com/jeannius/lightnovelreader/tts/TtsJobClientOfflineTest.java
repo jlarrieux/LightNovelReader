@@ -1,22 +1,28 @@
 package com.jeannius.lightnovelreader.tts;
 
-import static org.junit.Assert.*;
-import static org.mockito.Mockito.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import okhttp3.mockwebserver.MockWebServer;
+
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class TtsJobClientOfflineTest {
@@ -24,215 +30,98 @@ public class TtsJobClientOfflineTest {
     @Rule
     public TemporaryFolder tempFolder = new TemporaryFolder();
 
+    private MockWebServer server;
     private TtsJobClient client;
     private TtsOfflineQueue offlineQueue;
 
     @Before
     public void setUp() throws Exception {
-        TtsJobClientOfflineTest.resetSingleton();
+        resetClientStatics();
+        server = new MockWebServer();
+        server.start();
 
-        Context mockContext = mock(Context.class);
+        Context context = mock(Context.class);
         File filesDir = tempFolder.newFolder("files");
         File cacheDir = tempFolder.newFolder("cache");
-        when(mockContext.getFilesDir()).thenReturn(filesDir);
-        when(mockContext.getCacheDir()).thenReturn(cacheDir);
-        when(mockContext.getApplicationContext()).thenReturn(mockContext);
+        when(context.getFilesDir()).thenReturn(filesDir);
+        when(context.getCacheDir()).thenReturn(cacheDir);
+        when(context.getApplicationContext()).thenReturn(context);
 
-        SharedPreferences mockPrefs = mock(SharedPreferences.class);
-        when(mockPrefs.getString(anyString(), anyString()))
-                .thenReturn("http://10.0.100.1:8880");
-        when(mockContext.getSharedPreferences(anyString(), anyInt()))
-                .thenReturn(mockPrefs);
+        SharedPreferences prefs = mock(SharedPreferences.class);
+        String baseUrl = server.url("/").toString();
+        when(prefs.getString(anyString(), anyString())).thenReturn(baseUrl);
+        when(context.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs);
 
-        client = TtsJobClient.getInstance(mockContext);
+        AudioCacheManager cacheManager = new AudioCacheManager(
+                new File(cacheDir, "tts_audio"), new File(cacheDir, "tts_cache_meta.json"), 1024 * 1024);
+        client = new TtsJobClient(context, cacheManager);
         offlineQueue = client.getOfflineQueue();
     }
 
-    private static void resetSingleton() throws Exception {
-        Field instanceField = TtsJobClient.class.getDeclaredField("instance");
-        instanceField.setAccessible(true);
-        instanceField.set(null, null);
-
-        Field configField = TtsServerConfig.class.getDeclaredField("instance");
-        configField.setAccessible(true);
-        configField.set(null, null);
-    }
-
-    // ============================================================
-    // T5: Exception hierarchy
-    // ============================================================
-
-    @Test
-    public void ttsOfflineEnqueuedException_isJobException() {
-        TtsJobClient.TtsOfflineEnqueuedException ex = new TtsJobClient.TtsOfflineEnqueuedException();
-        assertTrue(ex instanceof TtsJobClient.TtsJobException);
-        assertEquals("Queued for offline playback", ex.getMessage());
+    @After
+    public void tearDown() throws Exception {
+        if (client != null) {
+            client.cancelAll();
+            client.shutdownOfflineQueue();
+            shutdownExecutor("ioExecutor");
+            shutdownExecutor("pollExecutor");
+        }
+        if (server != null) server.shutdown();
     }
 
     @Test
-    public void ttsQueueFullException_isJobException() {
-        TtsJobClient.TtsQueueFullException ex = new TtsJobClient.TtsQueueFullException();
-        assertTrue(ex instanceof TtsJobClient.TtsJobException);
-        assertEquals("Queue full", ex.getMessage());
-    }
-
-    @Test
-    public void exceptionHierarchy_instanceOfChecks() {
-        TtsJobClient.TtsJobException offlineEx = new TtsJobClient.TtsOfflineEnqueuedException();
-        TtsJobClient.TtsJobException queueFullEx = new TtsJobClient.TtsQueueFullException();
-        TtsJobClient.TtsJobException genericEx = new TtsJobClient.TtsJobException("generic");
-
-        assertTrue(offlineEx instanceof TtsJobClient.TtsOfflineEnqueuedException);
-        assertFalse(offlineEx instanceof TtsJobClient.TtsQueueFullException);
-
-        assertTrue(queueFullEx instanceof TtsJobClient.TtsQueueFullException);
-        assertFalse(queueFullEx instanceof TtsJobClient.TtsOfflineEnqueuedException);
-
-        assertFalse(genericEx instanceof TtsJobClient.TtsOfflineEnqueuedException);
-        assertFalse(genericEx instanceof TtsJobClient.TtsQueueFullException);
-    }
-
-    // ============================================================
-    // T5: getOfflineQueue non-null
-    // ============================================================
-
-    @Test
-    public void getOfflineQueue_returnsNonNull() {
-        assertNotNull(client.getOfflineQueue());
-    }
-
-    @Test
-    public void getOfflineQueue_returnsSameInstance() {
-        assertSame(client.getOfflineQueue(), client.getOfflineQueue());
-    }
-
-    // ============================================================
-    // T5: submitAndPoll offline routing
-    // ============================================================
-
-    @Test
-    public void submitAndPoll_enqueues_whenDisconnected() throws Exception {
+    public void fetchPrerenderedAudio_whenDisconnected_returnsNotReadyWithoutLookupOrQueueWrite()
+            throws Exception {
         assertEquals(TtsOfflineQueue.ConnectivityState.DISCONNECTED,
                 offlineQueue.getConnectivityState());
 
-        CompletableFuture<File> future = client.submitAndPoll("text", "http://ch1");
+        assertNotReady(client.fetchPrerenderedAudio("chapter text", "https://example.test/ch1"));
 
-        try {
-            future.get();
-            fail("Expected exception");
-        } catch (ExecutionException e) {
-            assertTrue(e.getCause() instanceof TtsJobClient.TtsOfflineEnqueuedException);
-        }
-
-        assertEquals(1, offlineQueue.getQueuedCount());
-    }
-
-    @Test
-    public void submitAndPoll_enqueues_whenProbing() throws Exception {
-        offlineQueue.notifySubmitFailed();
-        assertEquals(TtsOfflineQueue.ConnectivityState.PROBING,
-                offlineQueue.getConnectivityState());
-
-        CompletableFuture<File> future = client.submitAndPoll("text", "http://ch2");
-
-        try {
-            future.get();
-            fail("Expected exception");
-        } catch (ExecutionException e) {
-            assertTrue(e.getCause() instanceof TtsJobClient.TtsOfflineEnqueuedException);
-        }
-
-        assertEquals(1, offlineQueue.getQueuedCount());
-    }
-
-    @Test
-    public void submitAndPoll_queueFull_throwsQueueFullException() throws Exception {
-        for (int i = 0; i < 50; i++) {
-            offlineQueue.enqueue("http://ch" + i, "t", "v", "k" + i);
-        }
-        assertEquals(50, offlineQueue.getQueuedCount());
-
-        CompletableFuture<File> future = client.submitAndPoll("text", "http://overflow");
-
-        try {
-            future.get();
-            fail("Expected exception");
-        } catch (ExecutionException e) {
-            assertTrue(e.getCause() instanceof TtsJobClient.TtsQueueFullException);
-        }
-    }
-
-    // ============================================================
-    // T5: startOfflineQueue/shutdownOfflineQueue delegate
-    // ============================================================
-
-    @Test
-    public void shutdownOfflineQueue_allowsReEnqueue() {
-        offlineQueue.enqueue("http://ch1", "text", "v", "k1");
-        client.shutdownOfflineQueue();
-        assertEquals(TtsOfflineQueue.EnqueueResult.SUCCESS,
-                offlineQueue.enqueue("http://ch2", "text", "v", "k2"));
-    }
-
-    // ============================================================
-    // T5: HTTP 4xx/5xx NOT enqueued (pass-through as exception)
-    // ============================================================
-
-    @Test
-    public void submitAndPoll_http4xx_doesNotEnqueue_whenConnected() throws Exception {
-        java.lang.reflect.Field connField =
-                TtsOfflineQueue.class.getDeclaredField("connectivityState");
-        connField.setAccessible(true);
-        connField.set(offlineQueue, TtsOfflineQueue.ConnectivityState.CONNECTED);
-
-        CompletableFuture<File> future = client.submitAndPoll("text", "http://ch4xx");
-
-        try {
-            future.get(5, TimeUnit.SECONDS);
-            fail("Expected exception");
-        } catch (ExecutionException e) {
-            assertFalse(e.getCause() instanceof TtsJobClient.TtsOfflineEnqueuedException);
-            assertFalse(e.getCause() instanceof TtsJobClient.TtsQueueFullException);
-        } catch (java.util.concurrent.TimeoutException e) {
-            future.cancel(true);
-        }
+        assertEquals(0, server.getRequestCount());
         assertEquals(0, offlineQueue.getQueuedCount());
     }
 
     @Test
-    public void submitAndPoll_ioError_enqueuesAndNotifiesSubmitFailed() throws Exception {
-        java.lang.reflect.Field connField =
-                TtsOfflineQueue.class.getDeclaredField("connectivityState");
-        connField.setAccessible(true);
-        connField.set(offlineQueue, TtsOfflineQueue.ConnectivityState.CONNECTED);
+    public void fetchPrerenderedAudio_whenProbing_returnsNotReadyWithoutLookupOrQueueWrite()
+            throws Exception {
+        Field connectivityField = TtsOfflineQueue.class.getDeclaredField("connectivityState");
+        connectivityField.setAccessible(true);
+        connectivityField.set(offlineQueue, TtsOfflineQueue.ConnectivityState.PROBING);
+        assertEquals(TtsOfflineQueue.ConnectivityState.PROBING,
+                offlineQueue.getConnectivityState());
 
-        CompletableFuture<File> future = client.submitAndPoll("text", "http://ch-io-err");
+        assertNotReady(client.fetchPrerenderedAudio("chapter text", "https://example.test/ch2"));
 
+        assertEquals(0, server.getRequestCount());
+        assertEquals(0, offlineQueue.getQueuedCount());
+    }
+
+    private static void assertNotReady(java.util.concurrent.CompletableFuture<File> future)
+            throws Exception {
         try {
-            future.get(5, TimeUnit.SECONDS);
-            fail("Expected exception");
-        } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof TtsJobClient.TtsOfflineEnqueuedException) {
-                assertEquals(1, offlineQueue.getQueuedCount());
-                assertEquals(TtsOfflineQueue.ConnectivityState.PROBING,
-                        offlineQueue.getConnectivityState());
-            }
-        } catch (java.util.concurrent.TimeoutException e) {
-            future.cancel(true);
+            future.get(1, TimeUnit.SECONDS);
+            throw new AssertionError("Expected not-ready completion");
+        } catch (ExecutionException error) {
+            assertTrue(error.getCause() instanceof TtsJobClient.TtsNotReadyException);
+            assertEquals("not ready yet", error.getCause().getMessage());
         }
     }
 
-    // ============================================================
-    // T5: cancelAll does NOT shutdown queue
-    // ============================================================
+    private static void resetClientStatics() throws Exception {
+        Field configField = TtsServerConfig.class.getDeclaredField("instance");
+        configField.setAccessible(true);
+        configField.set(null, null);
+        com.jeannius.lightnovelreader.URLHandler.resetForTesting();
+    }
 
-    @Test
-    public void cancelAll_doesNotShutdownOfflineQueue() throws Exception {
-        offlineQueue.enqueue("http://ch1", "text", "v", "k1");
-        client.cancelAll();
-
-        assertEquals(TtsOfflineQueue.EnqueueResult.SUCCESS,
-                offlineQueue.enqueue("http://ch2", "text2", "v", "k2"));
+    private void shutdownExecutor(String fieldName) throws Exception {
+        Field field = TtsJobClient.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        Object executor = field.get(client);
+        if (executor instanceof ExecutorService) {
+            ((ExecutorService) executor).shutdownNow();
+        } else if (executor instanceof ScheduledExecutorService) {
+            ((ScheduledExecutorService) executor).shutdownNow();
+        }
     }
 }

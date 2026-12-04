@@ -174,6 +174,36 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         return finalFile;
     }
 
+    /**
+     * Removes one cached audio entry and keeps its file, accounting, and metadata in sync.
+     * This is used when a streamed Play hit was stored but its future lost a cancellation race.
+     */
+    public boolean removeAudio(String key) throws IOException {
+        synchronized (metaLock) {
+            File audioFile = new File(cacheDir, key + ".opus");
+            boolean fileExists = audioFile.exists();
+            long fileSize = fileExists ? audioFile.length() : 0;
+            if (fileExists && !audioFile.delete() && audioFile.exists()) {
+                throw new IOException("delete failed: " + audioFile.getName());
+            }
+
+            CacheEntry entry = entries.remove(key);
+            Long orphanSize = orphanSizes.remove(key);
+            boolean changed = fileExists || entry != null || orphanSize != null;
+            if (!changed) return false;
+
+            long removedSize = 0;
+            if (entry != null) removedSize += entry.size;
+            if (orphanSize != null) removedSize += orphanSize;
+            if (entry == null && orphanSize == null && fileExists) {
+                removedSize = fileSize;
+            }
+            totalSize = Math.max(0, totalSize - removedSize);
+            persistMetadata();
+            return true;
+        }
+    }
+
     public boolean has(String key) {
         File file = new File(cacheDir, key + ".opus");
         if (!file.exists()) {

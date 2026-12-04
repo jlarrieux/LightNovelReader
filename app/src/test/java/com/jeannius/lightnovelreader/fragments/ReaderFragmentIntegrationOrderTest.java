@@ -33,4 +33,32 @@ public class ReaderFragmentIntegrationOrderTest {
         assertTrue("loadNotesForCurrentNovel must come after syncPosition in source order",
                 notesIdx > syncIdx);
     }
+
+    @Test
+    public void playNotReadyResultUsesCacheFirstLookupAndSkipsSpinnerAndFallback() throws IOException {
+        Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
+        String source = new String(Files.readAllBytes(sourcePath));
+        int flowStart = source.indexOf("private void initiateTtsProviderFlow()");
+        int flowEnd = source.indexOf("private void updateTtsStatusDisplay(", flowStart);
+        assertTrue("play provider flow should exist", flowStart >= 0);
+        assertTrue("play provider flow should end before queue status rendering", flowEnd > flowStart);
+        String flow = source.substring(flowStart, flowEnd);
+
+        int cacheCheck = flow.indexOf("cacheManager.has(cacheKey)");
+        int lookup = flow.indexOf("client.fetchPrerenderedAudio(text, chapterUrl)");
+        int cancellation = flow.indexOf("cause instanceof CancellationException");
+        int notReady = flow.indexOf("cause instanceof TtsJobClient.TtsNotReadyException");
+        int notReadyMessage = flow.indexOf("toastUser(\"not ready yet\")", notReady);
+        int fallback = flow.indexOf("ttsProviderManager.suggestFallback(");
+
+        assertTrue("cached Play audio must be checked before any remote lookup", cacheCheck >= 0);
+        assertTrue("Play must use only the pre-render lookup", lookup > cacheCheck);
+        assertTrue("cancellation must not be turned into a provider prompt", cancellation > lookup);
+        assertTrue("typed not-ready must be handled", notReady > lookup);
+        assertTrue("not-ready must show the exact plain message", notReadyMessage > notReady);
+        assertTrue("unexpected errors retain fallback behavior", fallback > notReadyMessage);
+        assertFalse("Play not-ready handling must not show queue status", flow.contains("Queued for when online"));
+        assertFalse("Play must not call the old submission flow", flow.contains("submitAndPoll"));
+        assertFalse("Play must not show a spinner while looking up audio", flow.contains("View.VISIBLE"));
+    }
 }
