@@ -37,4 +37,4 @@
 
 ## Emulator verification ownership (Overlord-only)
 
-- [ ] Overlord-run: verify the approved Play behavior in an emulator and record the result. This change has no phone check.
+- [x] Overlord-run verification: PASS, performed by the Overlord on Medium_Phone_API_35 (emulator-5556); this change has no phone check. Evidence: /home/jeannius/.talaria/overlord-runs/lnr-t006a-notready-20261204/verify-1/
