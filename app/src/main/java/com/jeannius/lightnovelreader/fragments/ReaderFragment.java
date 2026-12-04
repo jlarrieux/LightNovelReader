@@ -120,6 +120,8 @@ public class ReaderFragment extends Fragment {
 
     private TtsPlaybackService playbackService;
     private boolean serviceBound = false;
+    private String pendingPlaybackChapterUrl;
+    private String pendingPlaybackCacheKey;
     private PlaybackStateListener playbackStateListener;
     private LinearLayout playbackControlBar;
     private ImageButton playPauseButton;
@@ -162,6 +164,7 @@ public class ReaderFragment extends Fragment {
             };
             playbackService.addPlaybackStateListener(playbackStateListener);
             restorePlaybackUI();
+            playPendingAudioWhenServiceConnected();
         }
         @Override
         public void onServiceDisconnected(ComponentName name) {
@@ -539,9 +542,7 @@ public class ReaderFragment extends Fragment {
                 AudioCacheManager cacheManager = client.getAudioCacheManager();
 
                 if (cacheManager.has(cacheKey)) {
-                    if (serviceBound && playbackService != null) {
-                        checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
-                    }
+                    playOrDeferUntilServiceBound(chapterUrl, cacheKey);
                     return;
                 }
 
@@ -549,11 +550,7 @@ public class ReaderFragment extends Fragment {
                 client.fetchPrerenderedAudio(text, chapterUrl).thenAcceptAsync(file -> {
                     if (!isAdded()) return;
                     String readyKey = TtsJobClient.buildIdempotencyKey(chapterUrl, text, TtsJobClient.VOICE);
-                    if (serviceBound && playbackService != null) {
-                        checkNotificationPermissionAndPlay(chapterUrl, readyKey);
-                    } else {
-                        toastUser("TTS audio ready: " + file.getName());
-                    }
+                    playOrDeferUntilServiceBound(chapterUrl, readyKey);
                 }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
                 .exceptionally(ex -> {
                     if (!isAdded()) return null;
@@ -956,6 +953,24 @@ public class ReaderFragment extends Fragment {
         playbackService.play(chapterUrl, cacheKey);
     }
 
+    private void playOrDeferUntilServiceBound(String chapterUrl, String cacheKey) {
+        if (serviceBound && playbackService != null) {
+            checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
+            return;
+        }
+        pendingPlaybackChapterUrl = chapterUrl;
+        pendingPlaybackCacheKey = cacheKey;
+    }
+
+    private void playPendingAudioWhenServiceConnected() {
+        if (pendingPlaybackChapterUrl == null || pendingPlaybackCacheKey == null) return;
+        String chapterUrl = pendingPlaybackChapterUrl;
+        String cacheKey = pendingPlaybackCacheKey;
+        pendingPlaybackChapterUrl = null;
+        pendingPlaybackCacheKey = null;
+        checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
+    }
+
 
     private void backupToCloudIfSignedIn() {
         if (!isAdded()) return;
@@ -972,6 +987,8 @@ public class ReaderFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        pendingPlaybackChapterUrl = null;
+        pendingPlaybackCacheKey = null;
         if (prefetcher != null) {
             prefetcher.shutdown();
             prefetcher = null;

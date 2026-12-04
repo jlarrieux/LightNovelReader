@@ -61,4 +61,46 @@ public class ReaderFragmentIntegrationOrderTest {
         assertFalse("Play must not call the old submission flow", flow.contains("submitAndPoll"));
         assertFalse("Play must not show a spinner while looking up audio", flow.contains("View.VISIBLE"));
     }
+
+    @Test
+    public void cachedPlayWaitsForPlaybackServiceBinding() throws IOException {
+        Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
+        String source = new String(Files.readAllBytes(sourcePath));
+
+        int flowStart = source.indexOf("private void initiateTtsProviderFlow()");
+        int flowEnd = source.indexOf("private void updateTtsStatusDisplay(", flowStart);
+        assertTrue("play provider flow should exist", flowStart >= 0);
+        assertTrue("play provider flow should end before queue status rendering", flowEnd > flowStart);
+        String flow = source.substring(flowStart, flowEnd);
+        int cacheHit = flow.indexOf("if (cacheManager.has(cacheKey))");
+        int deferredPlay = flow.indexOf("playOrDeferUntilServiceBound(chapterUrl, cacheKey)", cacheHit);
+
+        assertTrue("cached Play should defer until the service is bound", deferredPlay > cacheHit);
+
+        int connectedStart = source.indexOf("public void onServiceConnected(");
+        int disconnectedStart = source.indexOf("public void onServiceDisconnected(", connectedStart);
+        assertTrue("service connection callback should exist", connectedStart >= 0);
+        assertTrue("service disconnection callback should follow connection callback",
+                disconnectedStart > connectedStart);
+        String connectedCallback = source.substring(connectedStart, disconnectedStart);
+        assertTrue("pending playback should run after the service is connected",
+                connectedCallback.indexOf("playPendingAudioWhenServiceConnected()")
+                        > connectedCallback.indexOf("restorePlaybackUI()"));
+
+        int helperStart = source.indexOf("private void playOrDeferUntilServiceBound(");
+        int pendingHelperStart = source.indexOf("private void playPendingAudioWhenServiceConnected(", helperStart);
+        int nextMethodStart = source.indexOf("private void backupToCloudIfSignedIn(", pendingHelperStart);
+        assertTrue("service-bound playback helpers should exist", helperStart >= 0
+                && pendingHelperStart > helperStart && nextMethodStart > pendingHelperStart);
+        String helpers = source.substring(helperStart, nextMethodStart);
+        assertTrue("deferred playback should retain the chapter URL",
+                helpers.contains("pendingPlaybackChapterUrl = chapterUrl"));
+        assertTrue("deferred playback should retain the cache key",
+                helpers.contains("pendingPlaybackCacheKey = cacheKey"));
+        assertTrue("pending playback should clear its state before starting",
+                helpers.indexOf("pendingPlaybackChapterUrl = null")
+                        > helpers.indexOf("String cacheKey = pendingPlaybackCacheKey"));
+        assertTrue("pending playback should use the normal playback path",
+                helpers.contains("checkNotificationPermissionAndPlay(chapterUrl, cacheKey)"));
+    }
 }
