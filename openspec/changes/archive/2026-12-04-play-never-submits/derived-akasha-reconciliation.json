@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "change_id": "chg_lightnovelreader_002",
+  "origin": {
+    "reference_state": "present",
+    "task_id": "6b123b41e4eab86c17c9a53f",
+    "closeout_outcome": {
+      "kind": "delivered"
+    }
+  },
+  "destination": {
+    "scope": "project",
+    "project_id": "69cc51b276e7c259b1918250"
+  },
+  "findings": [
+    {
+      "finding_id": "phone-acceptance-tracked-by-t007",
+      "category": "originating_item_remainder",
+      "title": "Phone acceptance remains tracked by T007",
+      "description": "The Overlord disposition marks T006a delivered for its code, spec, and emulator scope. The phone half is assigned to the existing T007 task, which was amended on 2026-12-04 and is blocked by T006a; no additional Akasha item is needed for this change.",
+      "disposition": "non_actionable",
+      "source_text": "Overlord disposition 2026-12-04: DELIVERED. The code, spec and emulator scope of T006a is complete here; its phone half is carried by existing T007 6b1224e782579c0b8b0226c9, amended 2026-12-04 and already blocked by T006a.",
+      "existing_target_id": "6b1224e782579c0b8b0226c9",
+      "coordination_mode": "solo"
+    },
+    {
+      "finding_id": "offline-queue-disconnected-after-airplane-mode",
+      "category": "adjacent_discovery",
+      "title": "Offline queue remains disconnected after airplane mode ends",
+      "description": "After airplane mode was switched off, the unchanged TtsOfflineQueue stayed DISCONNECTED despite successful health probes until the reader view was recreated. The Overlord filed this separately; it is outside this change.",
+      "disposition": "outstanding",
+      "source_text": "Overlord 2026-12-04: after airplane mode was switched off, TtsOfflineQueue stayed DISCONNECTED despite successful health probes until the reader view was recreated; separate task created.",
+      "existing_target_id": "6b12cab6917c474d85ebc922",
+      "coordination_mode": "solo"
+    },
+    {
+      "finding_id": "cached-play-noop-with-service-unbound",
+      "category": "adjacent_discovery",
+      "title": "Cached chapter Play starts after the playback service binds",
+      "description": "For a cached chapter, Play now retains the chapter URL and cache key while the playback service is unbound, then starts playback when the service connects. Pending playback is cleared when the reader view is destroyed. This change resolves the source-reading finding; other items of the existing task remain untouched.",
+      "disposition": "fixed",
+      "source_text": "Overlord ruling 2026-12-04 adopted deferred playback for this finding. Commit 95f626a3d7ef5683f0d479ca63fd512f2788f651 adds pending playback on service bind and a ReaderFragment source-check regression.",
+      "existing_target_id": "6b125be45eedd0536cf955e0",
+      "coordination_mode": "solo"
+    }
+  ]
+}

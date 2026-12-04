@@ -4,7 +4,7 @@
 Defines requirements for the reader fragment user experience, including TTS launch behavior, content loading interactions, and state management during reading sessions.
 ## Requirements
 ### Requirement: TTS launch is user-triggered only
-The TTS flow SHALL only be initiated when the user explicitly taps the Speak button. Content loading from library navigation or chapter changes MUST NOT automatically launch TTS. When the user taps Speak, the system SHALL first check `TtsProviderManager.getSelectedProvider()`. If Voice Aloud Reader is selected, the existing external-app launch runs unchanged. If S1-mini is selected, the system SHALL check `AudioCacheManager.has(key)` using a key computed via `TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)`. If cached, play immediately via ExoPlayer. If not cached, the existing generation flow runs unchanged, and playback begins automatically once the `StateListener` delivers READY.
+The TTS flow SHALL only be initiated when the user explicitly taps the Speak button. Content loading from library navigation or chapter changes MUST NOT automatically launch TTS. When the user taps Speak, the system SHALL first check `TtsProviderManager.getSelectedProvider()`. If Voice Aloud Reader is selected, the existing external-app launch runs unchanged. If S1-mini is selected, the system SHALL check `AudioCacheManager.has(key)` using a key computed via `TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)`. If cached, play immediately via ExoPlayer. If not cached, the system SHALL perform only the pre-rendered-audio lookup. A pre-rendered hit is downloaded and cached, and playback starts when that Play request's own future completes. `TtsOfflineQueue.StateListener` READY notifications continue to report independently queued work; they do not trigger playback for a pre-rendered Play hit. When audio is not cached and connectivity is unavailable, the lookup returns any miss reason, or the lookup fails with a connectivity error, the system SHALL show the plain message "not ready yet" promptly. This Play request SHALL NOT show a progress spinner, submit POST /api/tts/jobs, poll a job, enqueue chapter text, or retry automatically. Queue states produced independently by ChapterPrefetcher or entries already stored remain governed by the existing queue listener behavior.
 
 #### Scenario: User opens novel from library
 - **WHEN** the user taps a novel in the library and content loads
@@ -22,9 +22,17 @@ The TTS flow SHALL only be initiated when the user explicitly taps the Speak but
 - **WHEN** content is loaded, user taps Speak, S1-mini is selected provider, and `AudioCacheManager.has(key)` returns true
 - **THEN** playback starts immediately via ExoPlayer — no TTS job submitted
 
-#### Scenario: User taps Speak with uncached S1-mini audio
-- **WHEN** content is loaded, user taps Speak, S1-mini is selected provider, and `AudioCacheManager.has(key)` returns false
-- **THEN** existing submitAndPoll() flow runs. When StateListener delivers READY, playback starts automatically.
+#### Scenario: User taps Speak with uncached S1-mini audio and rendered audio exists
+- **WHEN** content is loaded, user taps Speak, S1-mini is selected provider, `AudioCacheManager.has(key)` returns false, and the pre-rendered lookup returns audio
+- **THEN** the audio is downloaded, cached, and played; no TTS job is submitted or polled
+
+#### Scenario: User taps Speak with uncached S1-mini audio and no rendered audio
+- **WHEN** the pre-rendered lookup returns any miss reason
+- **THEN** the UI promptly shows "not ready yet" without a spinner, job submission, polling, offline-queue write, or automatic retry
+
+#### Scenario: User taps Speak while offline
+- **WHEN** content is loaded, S1-mini is selected provider, `AudioCacheManager.has(key)` returns false, and connectivity is unavailable
+- **THEN** the UI promptly shows "not ready yet" without a lookup, spinner, job submission, polling, offline-queue write, or automatic retry
 
 #### Scenario: User taps Speak with Voice Aloud Reader selected
 - **WHEN** content is loaded, user taps Speak, Voice Aloud Reader is selected provider
@@ -53,26 +61,30 @@ ReaderFragment SHALL clean up in `onDestroyView()` in this order: (1) `prefetche
 - **THEN** all active CompletableFutures are canceled, DELETE is sent to server for in-flight jobs, and partial downloads are cleaned up
 
 ### Requirement: Speak flow bypasses checkHealth
-onS1MiniSelected() SHALL call submitAndPoll() directly without calling checkHealth() first. The connectivity decision is owned by submitAndPoll() via getConnectivityState() (a volatile read, not a network call). checkHealth() remains available for other callers but is no longer in the speak flow path.
+After S1-mini is selected, ReaderFragment SHALL check the local audio cache and call `fetchPrerenderedAudio()` only on a cache miss. It SHALL NOT call `checkHealth()` first. The pre-render-only client path uses the cached connectivity state and performs the lookup directly when connected. `checkHealth()` remains available for other callers but is no longer in the speak flow path.
 
 #### Scenario: Speak while server is unreachable
 - **WHEN** user taps Speak and server is unreachable
-- **THEN** submitAndPoll() enqueues offline and the .exceptionally() handler shows "Queued for when online" (not suggestFallback)
+- **THEN** Play shows "not ready yet" without enqueuing chapter text or showing a provider-fallback prompt
 
 #### Scenario: Speak while server is available
 - **WHEN** user taps Speak and server is reachable
-- **THEN** submitAndPoll() POSTs directly to server without any pre-flight health check
+- **THEN** the client checks for pre-rendered audio without a pre-flight health check or POST to /api/tts/jobs
 
 ### Requirement: Exception-type-specific error handling
-The .exceptionally() handler in the speak flow SHALL check exception type: TtsOfflineEnqueuedException → show "Queued for when online", TtsQueueFullException → show "Too many chapters queued — connect to drain", other exceptions → show suggestFallback() as before.
+The Play completion handler SHALL recognize TtsNotReadyException and show the plain message "not ready yet" without suggesting a provider fallback. A cancelled lookup SHALL not show a fallback prompt or a stale completion. Other unexpected client errors SHALL continue through the existing suggestFallback() handler. The Play completion handler SHALL NOT treat offline-queue exceptions as results of its own request; independent queue-state messages remain driven by TtsOfflineQueue.StateListener.
 
-#### Scenario: Offline enqueue shows queue message
-- **WHEN** submitAndPoll() throws TtsOfflineEnqueuedException
-- **THEN** UI shows "Queued for when online" instead of the fallback dialog
+#### Scenario: Not-ready result does not prompt for another provider
+- **WHEN** fetchPrerenderedAudio() completes with TtsNotReadyException
+- **THEN** the UI shows "not ready yet" and does not show a queue message, progress spinner, or provider-fallback prompt
 
-#### Scenario: Queue full shows capacity message
-- **WHEN** submitAndPoll() throws TtsQueueFullException
-- **THEN** UI shows "Too many chapters queued — connect to drain"
+#### Scenario: Other client errors retain fallback handling
+- **WHEN** the Play path fails with an unexpected error other than TtsNotReadyException
+- **THEN** the existing suggestFallback() handling remains in effect
+
+#### Scenario: Cancelled Play lookup does not prompt for fallback
+- **WHEN** the Play lookup is cancelled while the fragment remains attached
+- **THEN** the completion handler shows neither a not-ready message nor a provider-fallback prompt
 
 ### Requirement: TTS status driven by StateListener
 ReaderFragment SHALL register a TtsOfflineQueue.StateListener via client.getOfflineQueue().addStateListener() and also call getState(currentChapterUrl) for the active chapter. The listener receives (chapterUrl, TtsUiState) pairs and updates the UI. Listener SHALL be removed in onDestroyView() before shutdownOfflineQueue().
