@@ -9,11 +9,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+import android.view.KeyEvent;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -24,12 +26,19 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.CommandButton;
+import androidx.media3.session.MediaController;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSession.ConnectionResult;
 import androidx.media3.session.MediaStyleNotificationHelper;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionResult;
 
 import com.jeannius.lightnovelreader.R;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
 
 import java.io.File;
 import java.util.List;
@@ -40,8 +49,18 @@ public class TtsPlaybackService extends Service {
     private static final String TAG = "TtsPlaybackService";
     private static final String CHANNEL_ID = "tts_playback";
     private static final int NOTIFICATION_ID = 42;
+    // Media3 1.3.1 uses this internal hint to identify its notification controller.
+    private static final String MEDIA_NOTIFICATION_CONTROLLER_HINT =
+            "androidx.media3.session.MediaNotificationManager";
     public static final String ACTION_TOGGLE_PLAYBACK = "com.jeannius.lightnovelreader.ACTION_TOGGLE_PLAYBACK";
+    public static final String ACTION_SKIP_BACKWARD = "com.jeannius.lightnovelreader.ACTION_SKIP_BACKWARD";
+    public static final String ACTION_SKIP_FORWARD = "com.jeannius.lightnovelreader.ACTION_SKIP_FORWARD";
     public static final String ACTION_NOTIFICATION_DISMISSED = "com.jeannius.lightnovelreader.ACTION_NOTIFICATION_DISMISSED";
+
+    private static final SessionCommand SESSION_COMMAND_SKIP_BACKWARD =
+            new SessionCommand("com.jeannius.lightnovelreader.SESSION_SKIP_BACKWARD", Bundle.EMPTY);
+    private static final SessionCommand SESSION_COMMAND_SKIP_FORWARD =
+            new SessionCommand("com.jeannius.lightnovelreader.SESSION_SKIP_FORWARD", Bundle.EMPTY);
 
     private static final String PREFS_NAME = "tts_config";
     private static final String PREF_PLAYBACK_SPEED = "tts_playback_speed";
@@ -52,6 +71,7 @@ public class TtsPlaybackService extends Service {
 
     private ExoPlayer player;
     private MediaSession mediaSession;
+    private ListenableFuture<MediaController> notificationControllerFuture;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final LocalBinder binder = new LocalBinder();
     private final List<PlaybackStateListener> listeners = new CopyOnWriteArrayList<>();
@@ -88,12 +108,15 @@ public class TtsPlaybackService extends Service {
     }
 
     @Override
+    @UnstableApi
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
         loadSpeed();
 
         player = new ExoPlayer.Builder(this)
+                .setSeekBackIncrementMs(ChapterSkipPolicy.SKIP_INTERVAL_MS)
+                .setSeekForwardIncrementMs(ChapterSkipPolicy.SKIP_INTERVAL_MS)
                 .setAudioAttributes(
                         new AudioAttributes.Builder()
                                 .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -105,6 +128,7 @@ public class TtsPlaybackService extends Service {
         player.addListener(new PlayerListener());
 
         mediaSession = new MediaSession.Builder(this, player)
+                .setCustomLayout(createSkipCommandButtons())
                 .setCallback(new MediaSession.Callback() {
                     @NonNull
                     @Override
@@ -114,19 +138,80 @@ public class TtsPlaybackService extends Service {
                                 .addAllCommands()
                                 .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                                 .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                                .remove(Player.COMMAND_SEEK_TO_NEXT)
+                                .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
+                                .remove(Player.COMMAND_SEEK_BACK)
+                                .remove(Player.COMMAND_SEEK_FORWARD)
                                 .build();
                         return new ConnectionResult.AcceptedResultBuilder(session)
                                 .setAvailablePlayerCommands(availablePlayerCommands)
+                                .setAvailableSessionCommands(
+                                        ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                                                .add(SESSION_COMMAND_SKIP_BACKWARD)
+                                                .add(SESSION_COMMAND_SKIP_FORWARD)
+                                                .build())
+                                .setCustomLayout(createSkipCommandButtons())
                                 .build();
+                    }
+
+                    @NonNull
+                    @Override
+                    public ListenableFuture<SessionResult> onCustomCommand(
+                            @NonNull MediaSession session,
+                            @NonNull MediaSession.ControllerInfo controller,
+                            @NonNull SessionCommand customCommand,
+                            @NonNull Bundle args) {
+                        if (SESSION_COMMAND_SKIP_BACKWARD.equals(customCommand)) {
+                            skipBackwardThirtySeconds();
+                            return Futures.immediateFuture(
+                                    new SessionResult(SessionResult.RESULT_SUCCESS));
+                        }
+                        if (SESSION_COMMAND_SKIP_FORWARD.equals(customCommand)) {
+                            skipForwardThirtySeconds();
+                            return Futures.immediateFuture(
+                                    new SessionResult(SessionResult.RESULT_SUCCESS));
+                        }
+                        return Futures.immediateFuture(
+                                new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
+                    }
+
+                    @UnstableApi
+                    @Override
+                    public boolean onMediaButtonEvent(@NonNull MediaSession session,
+                                                      @NonNull MediaSession.ControllerInfo controller,
+                                                      @NonNull Intent intent) {
+                        KeyEvent event = readKeyEvent(intent);
+                        if (event == null || !isSkipMediaKey(event.getKeyCode())) {
+                            return false;
+                        }
+                        if (event.getAction() == KeyEvent.ACTION_DOWN
+                                && event.getRepeatCount() == 0) {
+                            if (event.getKeyCode() == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                                skipBackwardThirtySeconds();
+                            } else {
+                                skipForwardThirtySeconds();
+                            }
+                        }
+                        return true;
                     }
                 })
                 .build();
+
+        Bundle notificationControllerHints = new Bundle();
+        notificationControllerHints.putBoolean(MEDIA_NOTIFICATION_CONTROLLER_HINT, true);
+        notificationControllerFuture = new MediaController.Builder(this, mediaSession.getToken())
+                .setConnectionHints(notificationControllerHints)
+                .buildAsync();
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacks(progressUpdateRunnable);
         handler.removeCallbacks(timedSleepRunnable);
+        if (notificationControllerFuture != null) {
+            MediaController.releaseFuture(notificationControllerFuture);
+            notificationControllerFuture = null;
+        }
         if (mediaSession != null) {
             mediaSession.release();
             mediaSession = null;
@@ -154,6 +239,12 @@ public class TtsPlaybackService extends Service {
                     } else if (playbackState == TtsPlaybackState.PAUSED) {
                         resume();
                     }
+                    break;
+                case ACTION_SKIP_BACKWARD:
+                    skipBackwardThirtySeconds();
+                    break;
+                case ACTION_SKIP_FORWARD:
+                    skipForwardThirtySeconds();
                     break;
                 case ACTION_NOTIFICATION_DISMISSED:
                     if (playbackState == TtsPlaybackState.PAUSED) {
@@ -206,6 +297,14 @@ public class TtsPlaybackService extends Service {
     public void resume() {
         if (playbackState != TtsPlaybackState.PAUSED) return;
         player.play();
+    }
+
+    public void skipBackwardThirtySeconds() {
+        skipWithinCurrentChapter(false);
+    }
+
+    public void skipForwardThirtySeconds() {
+        skipWithinCurrentChapter(true);
     }
 
     public void stop() {
@@ -330,6 +429,55 @@ public class TtsPlaybackService extends Service {
         transitionToStopped();
     }
 
+    private void skipWithinCurrentChapter(boolean skipForward) {
+        if (playbackState == TtsPlaybackState.STOPPED || player == null
+                || player.getPlaybackState() == Player.STATE_ENDED
+                || player.getCurrentMediaItem() == null) {
+            return;
+        }
+
+        long durationMs = player.getDuration();
+        Long targetPositionMs = ChapterSkipPolicy.calculateTargetPosition(
+                player.getCurrentPosition(), durationMs, skipForward, true);
+        if (targetPositionMs == null) return;
+
+        if (targetPositionMs == durationMs) {
+            handleChapterCompletion();
+        } else {
+            player.seekTo(targetPositionMs);
+        }
+    }
+
+    private List<CommandButton> createSkipCommandButtons() {
+        return java.util.Arrays.asList(
+                new CommandButton.Builder()
+                        .setSessionCommand(SESSION_COMMAND_SKIP_BACKWARD)
+                        .setIconResId(android.R.drawable.ic_media_rew)
+                        .setDisplayName(getString(R.string.skip_backward_30_seconds))
+                        .setEnabled(true)
+                        .build(),
+                new CommandButton.Builder()
+                        .setSessionCommand(SESSION_COMMAND_SKIP_FORWARD)
+                        .setIconResId(android.R.drawable.ic_media_ff)
+                        .setDisplayName(getString(R.string.skip_forward_30_seconds))
+                        .setEnabled(true)
+                        .build());
+    }
+
+    @Nullable
+    private static KeyEvent readKeyEvent(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent.class);
+        }
+        //noinspection deprecation
+        return intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+    }
+
+    private static boolean isSkipMediaKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
+                || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+    }
+
     private void executeTimedSleep() {
         if (player != null) {
             player.stop();
@@ -361,13 +509,29 @@ public class TtsPlaybackService extends Service {
         int icon = isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
         String label = isPlaying ? "Pause" : "Play";
 
+        Intent skipBackwardIntent = new Intent(this, TtsPlaybackService.class)
+                .setAction(ACTION_SKIP_BACKWARD);
+        PendingIntent skipBackwardPendingIntent = PendingIntent.getService(
+                this, 2, skipBackwardIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Intent skipForwardIntent = new Intent(this, TtsPlaybackService.class)
+                .setAction(ACTION_SKIP_FORWARD);
+        PendingIntent skipForwardPendingIntent = PendingIntent.getService(
+                this, 3, skipForwardIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle(novelTitle)
                 .setContentText(chapterLabel)
+                .addAction(android.R.drawable.ic_media_rew,
+                        getString(R.string.skip_backward_30_seconds), skipBackwardPendingIntent)
                 .addAction(new NotificationCompat.Action(icon, label, playPauseIntent))
+                .addAction(android.R.drawable.ic_media_ff,
+                        getString(R.string.skip_forward_30_seconds), skipForwardPendingIntent)
                 .setStyle(new MediaStyleNotificationHelper.MediaStyle(mediaSession)
-                        .setShowActionsInCompactView(0))
+                        .setShowActionsInCompactView(0, 1, 2))
                 .setOngoing(isPlaying);
 
         if (!isPlaying) {

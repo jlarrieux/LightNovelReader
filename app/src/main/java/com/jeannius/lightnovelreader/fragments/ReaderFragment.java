@@ -122,6 +122,8 @@ public class ReaderFragment extends Fragment {
     private PlaybackStateListener playbackStateListener;
     private LinearLayout playbackControlBar;
     private ImageButton playPauseButton;
+    private Button skipBackwardButton;
+    private Button skipForwardButton;
     private Button speedButton;
     private ImageButton sleepButton;
     private TextView playbackTimeText;
@@ -251,6 +253,8 @@ public class ReaderFragment extends Fragment {
 
         playbackControlBar = view.findViewById(R.id.playback_control_bar);
         playPauseButton = view.findViewById(R.id.playback_play_pause);
+        skipBackwardButton = view.findViewById(R.id.playback_skip_backward);
+        skipForwardButton = view.findViewById(R.id.playback_skip_forward);
         speedButton = view.findViewById(R.id.playback_speed);
         sleepButton = view.findViewById(R.id.playback_sleep);
         playbackTimeText = view.findViewById(R.id.playback_time);
@@ -799,6 +803,16 @@ public class ReaderFragment extends Fragment {
                 playbackService.pause();
             } else if (state == TtsPlaybackState.PAUSED) {
                 playbackService.resume();
+            }
+        });
+        skipBackwardButton.setOnClickListener(v -> {
+            if (serviceBound && playbackService != null) {
+                playbackService.skipBackwardThirtySeconds();
+            }
+        });
+        skipForwardButton.setOnClickListener(v -> {
+            if (serviceBound && playbackService != null) {
+                playbackService.skipForwardThirtySeconds();
             }
         });
         speedButton.setOnClickListener(v -> {

@@ -80,6 +80,28 @@
                 android:contentDescription="Play/Pause" />
 
             <Button
+                android:id="@+id/playback_skip_backward"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/skip_backward_30_seconds"
+                android:minWidth="48dp"
+                android:paddingHorizontal="2dp"
+                android:text="@string/skip_backward_short"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/playback_skip_forward"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="56dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/skip_forward_30_seconds"
+                android:minWidth="48dp"
+                android:paddingHorizontal="2dp"
+                android:text="@string/skip_forward_short"
+                android:textSize="12sp" />
+
+            <Button
                 android:id="@+id/playback_speed"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

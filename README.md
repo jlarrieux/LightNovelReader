@@ -11,6 +11,7 @@ Light Novel Reader is an Android app that extracts clean text from light novel w
 ### Core Reading Features
 - **Web Parser Integration**: Extract clean text from multiple light novel websites
 - **Text-to-Speech Support**: Built-in TTS engine for hands-free reading
+- **30-second audio skips**: Skip backward or forward from the reader, expanded playback notification, or lock-screen media controls; every skip stays within the current chapter and stops at its boundaries
 - **Intent Sharing**: Send cleaned text to other reading apps like [@Voice Aloud Reader](https://play.google.com/store/apps/details?id=com.hyperionics.avar&hl=en_US&gl=US)
 - **Chapter Navigation**: Easy navigation between previous/next chapters
 - **Offline Reading**: Save novels locally for offline access
@@ -79,7 +80,8 @@ git clone https://github.com/yourusername/LightNovelReader.git
 ### Reading a Novel
 1. Enter or paste a novel chapter URL
 2. Tap the play button to start reading
-3. Use navigation buttons for previous/next chapters
+3. Use the playback bar, expanded notification, or lock-screen controls to skip 30 seconds backward or forward within the current chapter
+4. Use navigation buttons for previous/next chapters
 
 ### Managing Your Library
 1. Access your saved novels from the menu
