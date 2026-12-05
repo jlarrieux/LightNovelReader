@@ -57,6 +57,7 @@ public class TtsJobClientPrerenderTest {
     private TtsOfflineQueue offlineQueue;
     private AudioCacheManager cacheManager;
     private File cacheDir;
+    private File legacyQueueFile;
     private SharedPreferences prefs;
 
     @Before
@@ -67,6 +68,7 @@ public class TtsJobClientPrerenderTest {
 
         Context context = mock(Context.class);
         File filesDir = tempFolder.newFolder("files");
+        legacyQueueFile = new File(filesDir, "tts_job_queue.jsonl");
         File contextCacheDir = tempFolder.newFolder("cache");
         cacheDir = new File(contextCacheDir, "tts_audio");
         when(context.getFilesDir()).thenReturn(filesDir);
@@ -115,7 +117,7 @@ public class TtsJobClientPrerenderTest {
         assertEquals(1, cacheManager.getEntryCount());
         assertEquals(audio.length, cacheManager.getTotalSize());
         assertOnlyPrerenderGet(SAMPLE_CHAPTER);
-        assertEquals(0, offlineQueue.getQueuedCount());
+        assertFalse(legacyQueueFile.exists());
     }
 
     @Test
@@ -142,7 +144,7 @@ public class TtsJobClientPrerenderTest {
             assertNotNull(request);
             assertEquals("GET", request.getMethod());
             assertTrue(request.getPath().startsWith("/api/tts/prerendered-audio?chapter_url="));
-            assertEquals(0, offlineQueue.getQueuedCount());
+            assertFalse(legacyQueueFile.exists());
         }
         assertEquals(misses.size(), server.getRequestCount());
     }
@@ -154,7 +156,7 @@ public class TtsJobClientPrerenderTest {
         assertNotReady(client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER));
 
         assertEquals(1, server.getRequestCount());
-        assertEquals(0, offlineQueue.getQueuedCount());
+        assertFalse(legacyQueueFile.exists());
         assertEquals(TtsOfflineQueue.ConnectivityState.CONNECTED,
                 offlineQueue.getConnectivityState());
     }
@@ -166,23 +168,7 @@ public class TtsJobClientPrerenderTest {
         assertNotReady(client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER));
 
         assertEquals(0, server.getRequestCount());
-        assertEquals(0, offlineQueue.getQueuedCount());
-    }
-
-    @Test
-    public void explicitJobSubmissionApiRemainsAvailableToPrefetchCallers() throws Exception {
-        server.enqueue(new MockResponse().setResponseCode(201)
-                .setHeader("Content-Type", "application/json")
-                .setBody("{\"job_id\":\"prefetch-job\",\"status\":\"queued\"}"));
-
-        TtsJob job = client.submitJob(SAMPLE_TEXT, SAMPLE_CHAPTER).get(5, TimeUnit.SECONDS);
-
-        assertEquals("prefetch-job", job.getJobId());
-        RecordedRequest request = server.takeRequest(1, TimeUnit.SECONDS);
-        assertNotNull(request);
-        assertEquals("POST", request.getMethod());
-        assertEquals("/api/tts/jobs", request.getPath());
-        assertEquals(0, offlineQueue.getQueuedCount());
+        assertFalse(legacyQueueFile.exists());
     }
 
     @Test
@@ -199,17 +185,18 @@ public class TtsJobClientPrerenderTest {
 
         CompletableFuture<File> future = client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER);
         assertTrue(beforeCommit.await(5, TimeUnit.SECONDS));
-        assertTrue(new File(cacheDir, key + ".opus.tmp").exists());
+        assertEquals(1, lookupTemps().length);
+        assertTrue(lookupTemps()[0].getName().startsWith("prerender-" + key + "-"));
         assertTrue(future.cancel(true));
         continueCommit.countDown();
         awaitIoIdle();
 
         assertFalse(new File(cacheDir, key + ".opus").exists());
-        assertFalse(new File(cacheDir, key + ".opus.tmp").exists());
+        assertEquals(0, lookupTemps().length);
         assertFalse(cacheManager.has(key));
         assertEquals(0, cacheManager.getTotalSize());
         assertEquals(0, cacheManager.getEntryCount());
-        assertEquals(0, offlineQueue.getQueuedCount());
+        assertFalse(legacyQueueFile.exists());
     }
 
     @Test
@@ -249,7 +236,154 @@ public class TtsJobClientPrerenderTest {
                 StandardCharsets.UTF_8));
         assertTrue(metadata.has("other"));
         assertFalse(metadata.has(key));
-        assertEquals(0, offlineQueue.getQueuedCount());
+        assertFalse(legacyQueueFile.exists());
+    }
+
+    @Test
+    public void eachLookupUsesItsOwnTemporaryFile() throws Exception {
+        CountDownLatch beforeCommits = new CountDownLatch(2);
+        List<String> tempNames = new java.util.concurrent.CopyOnWriteArrayList<>();
+        client.beforePrerenderCacheCommitForTesting = () -> {
+            File[] files = lookupTemps();
+            assertEquals(1, files.length);
+            tempNames.add(files[0].getName());
+            beforeCommits.countDown();
+        };
+        server.enqueue(audioResponse("first-audio"));
+        server.enqueue(audioResponse("second-audio"));
+
+        File first = client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER)
+                .get(5, TimeUnit.SECONDS);
+        File second = client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER)
+                .get(5, TimeUnit.SECONDS);
+
+        assertNotNull(first);
+        assertNotNull(second);
+        assertTrue(beforeCommits.await(5, TimeUnit.SECONDS));
+        assertEquals(2, tempNames.size());
+        assertFalse(tempNames.get(0).equals(tempNames.get(1)));
+        assertEquals(0, lookupTemps().length);
+    }
+
+    @Test
+    public void cancelledOlderLookupCannotRemoveNewerSameKeyAudio() throws Exception {
+        server.enqueue(audioResponse("older-audio"));
+        CountDownLatch afterCommit = new CountDownLatch(1);
+        CountDownLatch continueCompletion = new CountDownLatch(1);
+        client.afterPrerenderCacheCommitForTesting = () -> {
+            afterCommit.countDown();
+            await(continueCompletion);
+        };
+        String key = TtsJobClient.buildIdempotencyKey(
+                SAMPLE_CHAPTER, SAMPLE_TEXT, TtsJobClient.VOICE);
+        CompletableFuture<File> older = client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER);
+
+        assertTrue(afterCommit.await(5, TimeUnit.SECONDS));
+        assertTrue(older.cancel(true));
+        File newerTmp = createTmpFile("newer", "newer-play-audio".getBytes(StandardCharsets.UTF_8));
+        cacheManager.storeAudio(key, newerTmp);
+        continueCompletion.countDown();
+        awaitIoIdle();
+
+        assertArrayEquals("newer-play-audio".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(new File(cacheDir, key + ".opus").toPath()));
+        assertTrue(cacheManager.has(key));
+    }
+
+    @Test
+    public void cancelAllDoesNotSweepOtherTemporaryFiles() throws Exception {
+        File reconciliationTmp = createTmpFile("legacy-reconciliation",
+                "in-flight-audio".getBytes(StandardCharsets.UTF_8));
+
+        client.cancelAll();
+
+        assertTrue(reconciliationTmp.exists());
+    }
+
+    @Test
+    public void constructionRemovesOnlyOwnedStaleTemporaryFiles() throws Exception {
+        File secondCacheRoot = tempFolder.newFolder("second-cache-root");
+        File secondCacheDir = new File(secondCacheRoot, "tts_audio");
+        assertTrue(secondCacheDir.mkdir());
+        File staleLookup = new File(secondCacheDir, "prerender-dead-lookup.tmp");
+        File staleReconcile = new File(secondCacheDir, "reconcile-dead-job.tmp");
+        File staleLegacy = new File(secondCacheDir,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.opus.tmp");
+        File unrelatedTmp = new File(secondCacheDir, "unrelated.tmp");
+        File linkedTmp = new File(secondCacheDir, "prerender-linked.tmp");
+        File cachedAudio = new File(secondCacheDir, "preserve.opus");
+        File matchingDirectory = new File(secondCacheDir, "prerender-directory.tmp");
+        for (File file : Arrays.asList(staleLookup, staleReconcile, staleLegacy,
+                unrelatedTmp, cachedAudio)) {
+            try (FileOutputStream output = new FileOutputStream(file)) {
+                output.write("preserve-test-content".getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        Files.createSymbolicLink(linkedTmp.toPath(), unrelatedTmp.toPath());
+        assertTrue(matchingDirectory.mkdir());
+
+        Context secondContext = mock(Context.class);
+        when(secondContext.getFilesDir()).thenReturn(tempFolder.newFolder("second-files"));
+        when(secondContext.getCacheDir()).thenReturn(secondCacheRoot);
+        when(secondContext.getApplicationContext()).thenReturn(secondContext);
+        when(secondContext.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs);
+        AudioCacheManager secondCacheManager = new AudioCacheManager(secondCacheDir,
+                new File(secondCacheRoot, "tts_cache_meta.json"), 1024 * 1024);
+        TtsJobClient secondClient = new TtsJobClient(secondContext, secondCacheManager);
+
+        assertFalse(staleLookup.exists());
+        assertFalse(staleReconcile.exists());
+        assertFalse(staleLegacy.exists());
+        assertTrue(Files.isSymbolicLink(linkedTmp.toPath()));
+        assertTrue(unrelatedTmp.exists());
+        assertTrue(cachedAudio.exists());
+        assertTrue(matchingDirectory.isDirectory());
+
+        File addedAfterConstruction = new File(secondCacheDir,
+                "prerender-added-after-construction.tmp");
+        try (FileOutputStream output = new FileOutputStream(addedAfterConstruction)) {
+            output.write("owned-by-a-live-client".getBytes(StandardCharsets.UTF_8));
+        }
+        TtsJobClient repeatedClient = new TtsJobClient(secondContext, secondCacheManager);
+        assertTrue(addedAfterConstruction.exists());
+
+        secondClient.shutdownOfflineQueue();
+        shutdownExecutor(secondClient, "ioExecutor");
+        shutdownExecutor(secondClient, "pollExecutor");
+        repeatedClient.shutdownOfflineQueue();
+        shutdownExecutor(repeatedClient, "ioExecutor");
+        shutdownExecutor(repeatedClient, "pollExecutor");
+    }
+
+    @Test
+    public void constructionBoundsStaleTemporaryFileCleanup() throws Exception {
+        File secondCacheRoot = tempFolder.newFolder("bounded-cache-root");
+        File secondCacheDir = new File(secondCacheRoot, "tts_audio");
+        assertTrue(secondCacheDir.mkdir());
+        for (int index = 0; index < 130; index++) {
+            File stale = new File(secondCacheDir, "prerender-stale-" + index + ".tmp");
+            try (FileOutputStream output = new FileOutputStream(stale)) {
+                output.write(1);
+            }
+        }
+
+        Context secondContext = mock(Context.class);
+        when(secondContext.getFilesDir()).thenReturn(tempFolder.newFolder("bounded-files"));
+        when(secondContext.getCacheDir()).thenReturn(secondCacheRoot);
+        when(secondContext.getApplicationContext()).thenReturn(secondContext);
+        when(secondContext.getSharedPreferences(anyString(), anyInt())).thenReturn(prefs);
+        AudioCacheManager secondCacheManager = new AudioCacheManager(secondCacheDir,
+                new File(secondCacheRoot, "tts_cache_meta.json"), 1024 * 1024);
+        TtsJobClient secondClient = new TtsJobClient(secondContext, secondCacheManager);
+
+        File[] remaining = secondCacheDir.listFiles((directory, name) ->
+                name.startsWith("prerender-stale-") && name.endsWith(".tmp"));
+        assertNotNull(remaining);
+        assertEquals(2, remaining.length);
+
+        secondClient.shutdownOfflineQueue();
+        shutdownExecutor(secondClient, "ioExecutor");
+        shutdownExecutor(secondClient, "pollExecutor");
     }
 
     private MockResponse audioResponse(String content) {
@@ -264,6 +398,17 @@ public class TtsJobClientPrerenderTest {
             output.write(content);
         }
         return tmp;
+    }
+
+    private File[] lookupTemps() {
+        File[] files = cacheDir.listFiles((dir, name) ->
+                name.startsWith("prerender-") && name.endsWith(".tmp"));
+        return files != null ? files : new File[0];
+    }
+
+    private int outgoingQueueLineCount() throws Exception {
+        if (!legacyQueueFile.exists()) return 0;
+        return Files.readAllLines(legacyQueueFile.toPath(), StandardCharsets.UTF_8).size();
     }
 
     private void assertOnlyPrerenderGet(String chapterUrl) throws Exception {
@@ -318,9 +463,13 @@ public class TtsJobClientPrerenderTest {
     }
 
     private void shutdownExecutor(String fieldName) throws Exception {
+        shutdownExecutor(client, fieldName);
+    }
+
+    private void shutdownExecutor(TtsJobClient target, String fieldName) throws Exception {
         Field field = TtsJobClient.class.getDeclaredField(fieldName);
         field.setAccessible(true);
-        Object executor = field.get(client);
+        Object executor = field.get(target);
         if (executor instanceof ExecutorService) {
             ((ExecutorService) executor).shutdownNow();
         } else if (executor instanceof ScheduledExecutorService) {

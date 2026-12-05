@@ -297,6 +297,36 @@ public class AudioCacheManagerTest {
         assertFalse(metadata.contains("orphan"));
     }
 
+    @Test
+    public void removeAudioIfCurrent_removesMatchingCacheRevision() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        AudioCacheManager.StoredAudio stored = mgr.storeAudioWithRevision(
+                "revision", writeTempAudio("first-audio"));
+
+        assertTrue(mgr.removeAudioIfCurrent("revision", stored.revision));
+
+        assertFalse(stored.file.exists());
+        assertEquals(0, mgr.getTotalSize());
+        assertEquals(0, mgr.getEntryCount());
+    }
+
+    @Test
+    public void removeAudioIfCurrent_keepsNewerSameKeyRevision() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        AudioCacheManager.StoredAudio older = mgr.storeAudioWithRevision(
+                "revision", writeTempAudio("older-audio"));
+        AudioCacheManager.StoredAudio newer = mgr.storeAudioWithRevision(
+                "revision", writeTempAudio("newer-audio"));
+
+        assertFalse(mgr.removeAudioIfCurrent("revision", older.revision));
+
+        assertArrayEquals("newer-audio".getBytes(StandardCharsets.UTF_8),
+                java.nio.file.Files.readAllBytes(newer.file.toPath()));
+        assertTrue(mgr.removeAudioIfCurrent("revision", newer.revision));
+        assertFalse(newer.file.exists());
+        assertEquals(0, mgr.getTotalSize());
+    }
+
     // ============================================================
     // T2: touchAccess
     // ============================================================
@@ -512,6 +542,14 @@ public class AudioCacheManagerTest {
         File file = new File(cacheDir, key + ".opus.tmp");
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(new byte[sizeBytes]);
+        }
+        return file;
+    }
+
+    private File writeTempAudio(String content) throws IOException {
+        File file = File.createTempFile("cache-audio-", ".tmp", cacheDir);
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            output.write(content.getBytes(StandardCharsets.UTF_8));
         }
         return file;
     }

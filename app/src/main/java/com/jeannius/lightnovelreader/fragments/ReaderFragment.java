@@ -586,14 +586,6 @@ public class ReaderFragment extends Fragment {
     private void updateTtsStatusDisplay(TtsOfflineQueue.TtsUiState state) {
         if (!isAdded()) return;
         switch (state) {
-            case QUEUED:
-                loadingText.setText("Queued for when online");
-                loadingLayout.setVisibility(View.VISIBLE);
-                break;
-            case SUBMITTING:
-                loadingText.setText("Submitting to server...");
-                loadingLayout.setVisibility(View.VISIBLE);
-                break;
             case GENERATING:
                 loadingText.setText("Generating audio...");
                 loadingLayout.setVisibility(View.VISIBLE);

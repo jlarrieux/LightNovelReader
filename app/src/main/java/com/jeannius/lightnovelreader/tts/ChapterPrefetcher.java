@@ -9,10 +9,11 @@ import com.jeannius.lightnovelreader.JeanniusLogger;
 import com.jeannius.lightnovelreader.URLHandler;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
-import java.net.SocketException;
-import java.net.SocketTimeoutException;
-import java.net.UnknownHostException;
+import java.io.File;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -20,7 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class ChapterPrefetcher {
     private static final String TAG = "ChapterPrefetcher";
-    private static final String VOICE = "s1-mini";
 
     private final Context context;
     private final TtsJobClient ttsClient;
@@ -28,7 +28,7 @@ public class ChapterPrefetcher {
     private final ExecutorService prefetchExecutor;
     private final AtomicInteger generation = new AtomicInteger(0);
     private volatile Future<?> activeFuture;
-    private volatile String activeJobId;
+    private volatile CompletableFuture<File> activeLookupFuture;
 
     public ChapterPrefetcher(Context context, TtsJobClient ttsClient,
                              AudioCacheManager cacheManager) {
@@ -52,6 +52,8 @@ public class ChapterPrefetcher {
         activeFuture = prefetchExecutor.submit(() -> {
             try {
                 runPipeline(gen, nextLink, synonyms, blocklist);
+            } catch (CancellationException ignored) {
+                // Cancellation is expected when the reader moves to another chapter.
             } catch (Exception e) {
                 JeanniusLogger.log(TAG, "Prefetch failed: " + e.getMessage());
             }
@@ -68,8 +70,7 @@ public class ChapterPrefetcher {
         if (generation.get() != gen) return;
 
         String text = response.text.toString();
-        String key = ttsClient.buildIdempotencyKey(nextLink, text, VOICE);
-
+        String key = TtsJobClient.buildIdempotencyKey(nextLink, text, TtsJobClient.VOICE);
         if (cacheManager.has(key)) {
             JeanniusLogger.log(TAG, "N+1 already cached — skipping prefetch");
             return;
@@ -77,74 +78,46 @@ public class ChapterPrefetcher {
 
         if (generation.get() != gen) return;
 
-        TtsOfflineQueue offlineQueue = ttsClient.getOfflineQueue();
-        if (offlineQueue.getConnectivityState() != TtsOfflineQueue.ConnectivityState.CONNECTED) {
-            TtsOfflineQueue.EnqueueResult result = offlineQueue.enqueue(nextLink, text, VOICE, key);
-            if (result == TtsOfflineQueue.EnqueueResult.SUCCESS) {
-                JeanniusLogger.log(TAG, "Offline — enqueued N+1 for later");
-            } else {
-                JeanniusLogger.log(TAG, "Offline enqueue failed: " + result);
-            }
-            return;
-        }
-
-        TtsJob job;
-        try {
-            job = ttsClient.submitJob(text, nextLink).get();
-        } catch (Exception e) {
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
-            Throwable rootCause = cause.getCause();
-            if (cause instanceof SocketException ||
-                    cause instanceof UnknownHostException ||
-                    cause instanceof SocketTimeoutException ||
-                    (rootCause instanceof SocketException) ||
-                    (rootCause instanceof UnknownHostException) ||
-                    (rootCause instanceof SocketTimeoutException)) {
-                TtsOfflineQueue.EnqueueResult result = offlineQueue.enqueue(nextLink, text, VOICE, key);
-                offlineQueue.notifySubmitFailed();
-                if (result == TtsOfflineQueue.EnqueueResult.SUCCESS) {
-                    JeanniusLogger.log(TAG, "Connection error — enqueued N+1 offline");
-                } else {
-                    JeanniusLogger.log(TAG, "Connection error + enqueue failed: " + result);
-                }
-            } else {
-                JeanniusLogger.log(TAG, "Submit failed: " + e.getMessage());
-            }
-            return;
-        }
-
+        CompletableFuture<File> lookup = ttsClient.fetchPrerenderedAudio(text, nextLink);
         synchronized (this) {
             if (generation.get() != gen) {
-                ttsClient.cancelJob(job.getJobId());
+                lookup.cancel(true);
                 return;
             }
-            activeJobId = job.getJobId();
+            activeLookupFuture = lookup;
         }
 
-        TtsJob polled = ttsClient.pollUntilTerminal(activeJobId).get();
-
-        if (generation.get() != gen) return;
-
-        if (polled.getStatus() != TtsJobStatus.COMPLETED) {
-            JeanniusLogger.log(TAG, "Prefetch job " + polled.getStatus() + " — skipping download");
-            return;
+        try {
+            File audio = lookup.get();
+            if (generation.get() == gen && audio != null) {
+                JeanniusLogger.log(TAG, "Prefetch N+1 complete: " + nextLink);
+            }
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            if (!(cause instanceof TtsJobClient.TtsNotReadyException)) {
+                JeanniusLogger.log(TAG, "Existing audio unavailable: " + cause.getMessage());
+            }
+        } finally {
+            synchronized (this) {
+                if (activeLookupFuture == lookup) {
+                    activeLookupFuture = null;
+                }
+            }
         }
-
-        ttsClient.downloadAudio(activeJobId, key).get();
-        JeanniusLogger.log(TAG, "Prefetch N+1 complete: " + nextLink);
     }
 
     public void cancelPrefetch() {
         generation.incrementAndGet();
         Future<?> f = activeFuture;
+        synchronized (this) {
+            CompletableFuture<File> lookup = activeLookupFuture;
+            activeLookupFuture = null;
+            if (lookup != null) {
+                lookup.cancel(true);
+            }
+        }
         if (f != null) {
             f.cancel(true);
-        }
-        synchronized (this) {
-            if (activeJobId != null) {
-                ttsClient.cancelJob(activeJobId);
-                activeJobId = null;
-            }
         }
         activeFuture = null;
     }

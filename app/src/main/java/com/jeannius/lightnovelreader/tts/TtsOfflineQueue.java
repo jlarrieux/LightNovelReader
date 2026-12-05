@@ -46,19 +46,13 @@ public class TtsOfflineQueue {
     private static final String TAG = "TtsOfflineQueue";
     private static final String QUEUE_FILE = "tts_job_queue.jsonl";
     private static final String INFLIGHT_FILE = "tts_job_inflight.jsonl";
-    private static final int MAX_QUEUE_SIZE = 50;
-    private static final long EXPIRY_MS = 7L * 24 * 60 * 60 * 1000;
     private static final long INITIAL_BACKOFF_MS = 2000;
     private static final long MAX_BACKOFF_MS = 60000;
     private static final double JITTER_FACTOR = 0.25;
     private static final long IO_RETRY_DELAY_MS = 30000;
 
-    public enum EnqueueResult {
-        SUCCESS, QUEUE_FULL, EXPIRED_ENTRY, IO_ERROR
-    }
-
     public enum TtsUiState {
-        IDLE, QUEUED, SUBMITTING, GENERATING, READY, OFFLINE_READY, ERROR
+        IDLE, GENERATING, READY, OFFLINE_READY, ERROR
     }
 
     public enum ConnectivityState {
@@ -80,7 +74,7 @@ public class TtsOfflineQueue {
     private volatile int activeGeneration;
     private volatile ConnectivityState connectivityState = ConnectivityState.DISCONNECTED;
     private volatile long currentBackoffMs = INITIAL_BACKOFF_MS;
-    private boolean shutdown = true;
+    private volatile boolean shutdown = true;
     private ExecutorService cycleExecutor;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -90,9 +84,6 @@ public class TtsOfflineQueue {
     private final CopyOnWriteArrayList<ListenerEntry> listeners = new CopyOnWriteArrayList<>();
     private final Map<String, TtsUiState> errorStates =
             java.util.Collections.synchronizedMap(new HashMap<>());
-    private final Map<String, String> chapterKeyMap = new HashMap<>();
-    private final Set<String> submittingUrls =
-            java.util.Collections.synchronizedSet(new HashSet<>());
     private final AudioCacheManager audioCacheManager;
 
     private static class ListenerEntry {
@@ -150,14 +141,18 @@ public class TtsOfflineQueue {
         int startGen = generation.incrementAndGet();
         activeGeneration = startGen;
 
-        connectivityManager = (ConnectivityManager)
-                context.getSystemService(Context.CONNECTIVITY_SERVICE);
-
         pollExecutor.execute(() -> {
+            // Queue bytes are never read or submitted, so a failed retirement must not
+            // disable the connectivity and in-flight recovery paths. A later start after
+            // shutdown will retry the atomic clear.
+            retireLegacyQueue();
+
             runCrashRecovery();
-            purgeExpired();
 
             if (generation.get() != startGen) return;
+
+            connectivityManager = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
 
             cycleExecutor = Executors.newSingleThreadExecutor();
 
@@ -173,9 +168,7 @@ public class TtsOfflineQueue {
                 }
             };
 
-            NetworkRequest request = new NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .build();
+            NetworkRequest request = createInternetNetworkRequest();
             connectivityManager.registerNetworkCallback(request, networkCallback);
 
             if (generation.get() != startGen) {
@@ -198,6 +191,12 @@ public class TtsOfflineQueue {
                 connectivityState = ConnectivityState.DISCONNECTED;
             }
         });
+    }
+
+    NetworkRequest createInternetNetworkRequest() {
+        return new NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
     }
 
     @MainThread
@@ -224,58 +223,15 @@ public class TtsOfflineQueue {
         }
     }
 
-    public EnqueueResult enqueue(String chapterUrl, String text, String voice,
-                                 String idempotencyKey) {
-        long now = System.currentTimeMillis() / 1000;
-
-        synchronized (fileLock) {
-            try {
-                List<String> lines = readAllLines(queueFile);
-                if (lines.size() >= MAX_QUEUE_SIZE) {
-                    return EnqueueResult.QUEUE_FULL;
-                }
-
-                JSONObject entry = new JSONObject();
-                entry.put("chapter_url", chapterUrl);
-                entry.put("text", text);
-                entry.put("voice", voice);
-                entry.put("idempotency_key", idempotencyKey);
-                entry.put("enqueued_at", now);
-
-                try (FileOutputStream fos = new FileOutputStream(queueFile, true)) {
-                    fos.write((entry.toString() + "\n").getBytes(StandardCharsets.UTF_8));
-                    fos.getFD().sync();
-                }
-
-                chapterKeyMap.put(chapterUrl, idempotencyKey);
-                errorStates.remove(chapterUrl);
-                notifyListeners(chapterUrl, TtsUiState.QUEUED);
-                return EnqueueResult.SUCCESS;
-            } catch (IOException | JSONException e) {
-                JeanniusLogger.log(TAG, "Enqueue failed: " + e.getMessage());
-                return EnqueueResult.IO_ERROR;
-            }
-        }
-    }
-
-    public int getQueuedCount() {
-        synchronized (fileLock) {
-            return readAllLines(queueFile).size();
-        }
-    }
-
     public TtsUiState getState(String chapterUrl) {
         synchronized (fileLock) {
-            // Priority: ERROR > OFFLINE_READY > READY > GENERATING > SUBMITTING > QUEUED > IDLE
+            // Priority: ERROR > OFFLINE_READY > READY > GENERATING > IDLE
             TtsUiState errorState = errorStates.get(chapterUrl);
             if (errorState == TtsUiState.ERROR) {
                 return TtsUiState.ERROR;
             }
 
-            String key = chapterKeyMap.get(chapterUrl);
-            if (key == null) {
-                key = findIdempotencyKeyForChapter(chapterUrl);
-            }
+            String key = findIdempotencyKeyForChapter(chapterUrl);
             if (key != null && hasCachedAudio(key)) {
                 if (connectivityState != ConnectivityState.CONNECTED) {
                     return TtsUiState.OFFLINE_READY;
@@ -294,21 +250,6 @@ public class TtsOfflineQueue {
                 }
             }
 
-            if (submittingUrls.contains(chapterUrl)) {
-                return TtsUiState.SUBMITTING;
-            }
-
-            List<String> queueLines = readAllLines(queueFile);
-            for (String line : queueLines) {
-                try {
-                    JSONObject obj = new JSONObject(line);
-                    if (chapterUrl.equals(obj.optString("chapter_url", ""))) {
-                        return TtsUiState.QUEUED;
-                    }
-                } catch (JSONException ignored) {
-                }
-            }
-
             return TtsUiState.IDLE;
         }
     }
@@ -317,29 +258,12 @@ public class TtsOfflineQueue {
         return connectivityState;
     }
 
-    public void notifySubmitFailed() {
-        if (connectivityState == ConnectivityState.PROBING ||
-                connectivityState == ConnectivityState.BACKING_OFF) {
-            return;
-        }
-        connectivityState = ConnectivityState.PROBING;
-        probeHealth();
-    }
-
     public void addStateListener(StateListener listener) {
         ListenerEntry entry = new ListenerEntry(listener);
         listeners.add(entry);
 
         synchronized (fileLock) {
             Set<String> urls = new HashSet<>();
-            for (String line : readAllLines(queueFile)) {
-                try {
-                    JSONObject obj = new JSONObject(line);
-                    String url = obj.optString("chapter_url", "");
-                    if (!url.isEmpty()) urls.add(url);
-                } catch (JSONException ignored) {
-                }
-            }
             for (String line : readAllLines(inflightFile)) {
                 try {
                     JSONObject obj = new JSONObject(line);
@@ -410,40 +334,21 @@ public class TtsOfflineQueue {
         }
     }
 
-    void purgeExpired() {
+    private boolean retireLegacyQueue() {
         synchronized (fileLock) {
-            List<String> lines = readAllLines(queueFile);
-            long nowMs = System.currentTimeMillis();
-            List<String> valid = new ArrayList<>();
-            boolean changed = false;
-            for (String line : lines) {
-                try {
-                    JSONObject obj = new JSONObject(line);
-                    long enqueuedAt = obj.getLong("enqueued_at");
-                    if ((nowMs - enqueuedAt * 1000) <= EXPIRY_MS) {
-                        valid.add(line);
-                    } else {
-                        changed = true;
-                    }
-                } catch (JSONException e) {
-                    changed = true;
-                }
-            }
-            if (changed) {
-                try {
-                    atomicReplace(queueFile, valid);
-                } catch (IOException e) {
-                    JeanniusLogger.log(TAG, "purgeExpired atomicReplace failed: " + e.getMessage());
-                }
+            try {
+                atomicReplace(queueFile, new ArrayList<>());
+                return true;
+            } catch (IOException e) {
+                JeanniusLogger.log(TAG, "Legacy queue retirement failed: " + e.getMessage());
+                return false;
             }
         }
     }
 
     void runCrashRecovery() {
         synchronized (fileLock) {
-            recoverFile(queueFile);
             recoverFile(inflightFile);
-            deduplicateQueueAgainstInflight();
         }
     }
 
@@ -472,46 +377,6 @@ public class TtsOfflineQueue {
         }
     }
 
-    private void deduplicateQueueAgainstInflight() {
-        List<String> inflightLines = readAllLines(inflightFile);
-        Set<String> inflightKeys = new HashSet<>();
-        for (String line : inflightLines) {
-            try {
-                JSONObject obj = new JSONObject(line);
-                inflightKeys.add(obj.optString("idempotency_key", ""));
-            } catch (JSONException ignored) {
-            }
-        }
-
-        if (inflightKeys.isEmpty()) return;
-
-        List<String> queueLines = readAllLines(queueFile);
-        List<String> filtered = new ArrayList<>();
-        boolean changed = false;
-        for (String line : queueLines) {
-            try {
-                JSONObject obj = new JSONObject(line);
-                if (inflightKeys.contains(obj.optString("idempotency_key", ""))) {
-                    changed = true;
-                } else {
-                    filtered.add(line);
-                }
-            } catch (JSONException e) {
-                filtered.add(line);
-            }
-        }
-
-        if (changed) {
-            try {
-                atomicReplace(queueFile, filtered);
-                JeanniusLogger.log(TAG, "Crash recovery: deduped " +
-                        (queueLines.size() - filtered.size()) + " entries");
-            } catch (IOException e) {
-                JeanniusLogger.log(TAG, "Dedup atomicReplace failed: " + e.getMessage());
-            }
-        }
-    }
-
     boolean hasCachedAudio(String idempotencyKey) {
         if (audioCacheManager != null) {
             return audioCacheManager.has(idempotencyKey);
@@ -522,15 +387,6 @@ public class TtsOfflineQueue {
 
     private String findIdempotencyKeyForChapter(String chapterUrl) {
         for (String line : readAllLines(inflightFile)) {
-            try {
-                JSONObject obj = new JSONObject(line);
-                if (chapterUrl.equals(obj.optString("chapter_url", ""))) {
-                    return obj.optString("idempotency_key", "");
-                }
-            } catch (JSONException ignored) {
-            }
-        }
-        for (String line : readAllLines(queueFile)) {
             try {
                 JSONObject obj = new JSONObject(line);
                 if (chapterUrl.equals(obj.optString("chapter_url", ""))) {
@@ -553,7 +409,7 @@ public class TtsOfflineQueue {
         }
     }
 
-    // --- Connectivity and drain/reconcile (T2/T3 will flesh these out) ---
+    // --- Connectivity and in-flight reconciliation ---
 
     void onNetworkAvailable() {
         connectivityState = ConnectivityState.PROBING;
@@ -612,142 +468,7 @@ public class TtsOfflineQueue {
     }
 
     void runCycle() {
-        purgeExpired();
-        if (!drain()) return;
         reconcile();
-    }
-
-    boolean drain() {
-        List<String> queueLines;
-        Set<String> inflightKeys = new HashSet<>();
-
-        synchronized (fileLock) {
-            queueLines = readAllLines(queueFile);
-            if (queueLines.isEmpty()) return true;
-
-            for (String line : readAllLines(inflightFile)) {
-                try {
-                    JSONObject obj = new JSONObject(line);
-                    inflightKeys.add(obj.optString("idempotency_key", ""));
-                } catch (JSONException ignored) {
-                }
-            }
-        }
-
-        for (int i = 0; i < queueLines.size(); i++) {
-            if (Thread.interrupted()) {
-                submittingUrls.clear();
-                return false;
-            }
-
-            String line = queueLines.get(i);
-            try {
-                JSONObject entry = new JSONObject(line);
-                String key = entry.optString("idempotency_key", "");
-
-                if (inflightKeys.contains(key)) {
-                    synchronized (fileLock) {
-                        queueLines = readAllLines(queueFile);
-                        List<String> remaining = new ArrayList<>();
-                        for (String ql : queueLines) {
-                            try {
-                                JSONObject qObj = new JSONObject(ql);
-                                if (!key.equals(qObj.optString("idempotency_key", ""))) {
-                                    remaining.add(ql);
-                                }
-                            } catch (JSONException e) {
-                                remaining.add(ql);
-                            }
-                        }
-                        atomicReplace(queueFile, remaining);
-                        queueLines = remaining;
-                    }
-                    i = -1;
-                    continue;
-                }
-
-                String chapterUrl = entry.optString("chapter_url", "");
-                submittingUrls.add(chapterUrl);
-                notifyListeners(chapterUrl, TtsUiState.SUBMITTING);
-
-                TtsJob job = submitToServer(entry);
-                if (job == null) {
-                    submittingUrls.clear();
-                    connectivityState = ConnectivityState.PROBING;
-                    probeHealth();
-                    return false;
-                }
-
-                if (job.getStatus() == TtsJobStatus.FAILED) {
-                    synchronized (fileLock) {
-                        queueLines = readAllLines(queueFile);
-                        List<String> remaining = new ArrayList<>();
-                        for (String ql : queueLines) {
-                            try {
-                                JSONObject qObj = new JSONObject(ql);
-                                if (!key.equals(qObj.optString("idempotency_key", ""))) {
-                                    remaining.add(ql);
-                                }
-                            } catch (JSONException e) {
-                                remaining.add(ql);
-                            }
-                        }
-                        atomicReplace(queueFile, remaining);
-                        queueLines = remaining;
-                    }
-                    i = -1;
-                    submittingUrls.remove(chapterUrl);
-                    notifyListeners(chapterUrl, TtsUiState.ERROR);
-                    errorStates.put(chapterUrl, TtsUiState.ERROR);
-                    continue;
-                }
-
-                synchronized (fileLock) {
-                    JSONObject inflightEntry = new JSONObject();
-                    inflightEntry.put("job_id", job.getJobId());
-                    inflightEntry.put("chapter_url", entry.getString("chapter_url"));
-                    inflightEntry.put("text", entry.getString("text"));
-                    inflightEntry.put("voice", entry.getString("voice"));
-                    inflightEntry.put("idempotency_key", key);
-                    inflightEntry.put("submitted_at", System.currentTimeMillis() / 1000);
-
-                    try (FileOutputStream fos = new FileOutputStream(inflightFile, true)) {
-                        fos.write((inflightEntry.toString() + "\n")
-                                .getBytes(StandardCharsets.UTF_8));
-                        fos.getFD().sync();
-                    }
-
-                    queueLines = readAllLines(queueFile);
-                    List<String> remaining = new ArrayList<>();
-                    for (String ql : queueLines) {
-                        try {
-                            JSONObject qObj = new JSONObject(ql);
-                            if (!key.equals(qObj.optString("idempotency_key", ""))) {
-                                remaining.add(ql);
-                            }
-                        } catch (JSONException e) {
-                            remaining.add(ql);
-                        }
-                    }
-                    atomicReplace(queueFile, remaining);
-                    queueLines = remaining;
-                }
-                i = -1;
-
-                submittingUrls.remove(chapterUrl);
-                notifyListeners(chapterUrl, TtsUiState.GENERATING);
-            } catch (IOException e) {
-                submittingUrls.clear();
-                JeanniusLogger.log(TAG, "Drain I/O error: " + e.getMessage());
-                scheduleDelayedRetry();
-                return false;
-            } catch (JSONException e) {
-                submittingUrls.clear();
-                JeanniusLogger.log(TAG, "Drain JSON error: " + e.getMessage());
-                return false;
-            }
-        }
-        return true;
     }
 
     void reconcile() {
@@ -833,11 +554,11 @@ public class TtsOfflineQueue {
                         break;
 
                     case UNKNOWN:
-                        synchronized (fileLock) {
-                            handleReconcile404(entry, inflightLines, i);
-                            inflightLines = readAllLines(inflightFile);
-                        }
+                        removeInflightJob(jobId);
+                        inflightLines = readAllLines(inflightFile);
                         i = -1;
+                        errorStates.put(chapterUrl, TtsUiState.ERROR);
+                        notifyListeners(chapterUrl, TtsUiState.ERROR);
                         break;
 
                     default:
@@ -851,55 +572,6 @@ public class TtsOfflineQueue {
                 JeanniusLogger.log(TAG, "Reconcile JSON error: " + e.getMessage());
             }
         }
-    }
-
-    private TtsJob submitToServer(JSONObject entry) {
-        try {
-            String text = entry.getString("text");
-            String voice = entry.getString("voice");
-            String key = entry.getString("idempotency_key");
-
-            JSONObject body = new JSONObject();
-            body.put("text", text);
-            body.put("voice", voice);
-            body.put("idempotency_key", key);
-
-            byte[] bodyBytes = body.toString().getBytes(StandardCharsets.UTF_8);
-            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-            try (java.util.zip.GZIPOutputStream gzip =
-                         new java.util.zip.GZIPOutputStream(baos)) {
-                gzip.write(bodyBytes);
-            }
-
-            String url = serverConfig.getBaseUrl() + "/api/tts/jobs";
-            Request request = new Request.Builder()
-                    .url(url)
-                    .post(okhttp3.RequestBody.create(baos.toByteArray(),
-                            okhttp3.MediaType.parse("application/json")))
-                    .header("Content-Encoding", "gzip")
-                    .build();
-
-            try (Response response = httpClient.newCall(request).execute()) {
-                int code = response.code();
-                if (code == 201 || code == 200) {
-                    JSONObject json = new JSONObject(response.body().string());
-                    return new TtsJob(
-                            json.getString("job_id"),
-                            TtsJobStatus.fromStatusString(json.getString("status")),
-                            0, null,
-                            json.optString("created_at", null));
-                } else if (code >= 400 && code < 500) {
-                    JeanniusLogger.log(TAG, "Submit rejected with " + code);
-                    return new TtsJob("rejected", TtsJobStatus.FAILED, 0,
-                            "Server rejected: " + code, null);
-                }
-            }
-        } catch (IOException e) {
-            return null;
-        } catch (JSONException e) {
-            JeanniusLogger.log(TAG, "Submit JSON error: " + e.getMessage());
-        }
-        return null;
     }
 
     private TtsJobStatus getJobStatus(String jobId) {
@@ -936,7 +608,13 @@ public class TtsOfflineQueue {
             return DOWNLOAD_OK;
         }
 
-        File tmpFile = new File(cacheDir, idempotencyKey + ".opus.tmp");
+        File tmpFile;
+        try {
+            tmpFile = File.createTempFile("reconcile-" + idempotencyKey + "-", ".tmp",
+                    cacheDir);
+        } catch (IOException e) {
+            return DOWNLOAD_IO_ERROR;
+        }
         try {
             String url = serverConfig.getBaseUrl() + "/api/tts/jobs/" + jobId + "/audio";
             Request request = new Request.Builder().url(url).build();
@@ -969,27 +647,33 @@ public class TtsOfflineQueue {
             return DOWNLOAD_OTHER_ERROR;
         } catch (java.net.SocketException | java.net.UnknownHostException |
                  java.net.SocketTimeoutException e) {
-            tmpFile.delete();
             return DOWNLOAD_NETWORK_ERROR;
         } catch (IOException e) {
-            tmpFile.delete();
             return DOWNLOAD_IO_ERROR;
+        } finally {
+            if (tmpFile.exists() && !tmpFile.delete()) {
+                JeanniusLogger.log(TAG, "Reconciliation temporary file cleanup failed");
+            }
         }
     }
 
-    private void handleReconcile404(JSONObject inflightEntry, List<String> inflightLines,
-                                    int index) throws IOException, JSONException {
-        String chapterUrl = inflightEntry.getString("chapter_url");
-        String text = inflightEntry.getString("text");
-        String voice = inflightEntry.getString("voice");
-        String idempotencyKey = inflightEntry.getString("idempotency_key");
-
-        EnqueueResult result = enqueue(chapterUrl, text, voice, idempotencyKey);
-        if (result == EnqueueResult.SUCCESS) {
-            inflightLines.remove(index);
-            atomicReplace(inflightFile, inflightLines);
-        } else if (result == EnqueueResult.IO_ERROR) {
-            scheduleDelayedRetry();
+    private void removeInflightJob(String jobId) throws IOException {
+        synchronized (fileLock) {
+            List<String> current = readAllLines(inflightFile);
+            List<String> remaining = new ArrayList<>();
+            for (String line : current) {
+                try {
+                    JSONObject entry = new JSONObject(line);
+                    if (!jobId.equals(entry.optString("job_id", ""))) {
+                        remaining.add(line);
+                    }
+                } catch (JSONException e) {
+                    remaining.add(line);
+                }
+            }
+            if (remaining.size() != current.size()) {
+                atomicReplace(inflightFile, remaining);
+            }
         }
     }
 
