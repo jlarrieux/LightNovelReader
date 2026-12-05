@@ -46,7 +46,7 @@ that skill disagree about deployment, this file wins.
   no exception to request (workspace `AGENTS.md`, Jean, 2026-12-04).
 - The only APK build allowed on this laptop is an incremental APK build in a
   warm checkout. Jean chose “Warm builds only” on 2026-12-05; Akasha task
-  `6b139334bc828771990b8429` tracks the server2 build design for cold/full APK
+  `6b142eca8a9434ae7fac7784` tracks the server2 build work for cold/full APK
   builds. The current server2 route does not return an APK.
 - Quick incremental builds, installing a warm-built APK on a phone or emulator,
   and manual checks stay on the laptop. Focused unit tests for named classes

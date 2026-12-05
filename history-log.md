@@ -4,9 +4,14 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-05 chg_lightnovelreader_006: prefetch and the offline queue never submit
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-05 chg_lightnovelreader_006: prefetch and the offline queue never submit
+
+Commits `e6d6684`, `2314670`, `b06a2c9`, closeout `e379c0c`. Akasha `6b123b41e4eab86c17c9a540` (done; the phone half is in T007 `6b1224e782579c0b8b0226c9`). Prefetch only downloads already rendered audio; the offline queue clears queued entries on start and only finishes earlier jobs; the job submission code is gone; per-lookup temp files and revision-checked cache removal replace the shared temp name. Unit tests went from 235 to 204 annotations. server2 passed 204/204 on `e6d6684` (run `2a847a38-ed97-40d4-8470-c956de2f3039`) and on `2314670` (run `4c602caa-28b6-453f-814b-53f62b19f065`, `/tmp` peak 836,255,744 bytes, cleanup complete). An emulator upgrade check against a local stub passed; no physical phone was used. The post-merge checklist driver failed steps 8, 16 and 17, done by hand. Evidence: `openspec/changes/archive/2026-12-05-prefetch-queue-never-submit/evidence/`.
 
 ## 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 
