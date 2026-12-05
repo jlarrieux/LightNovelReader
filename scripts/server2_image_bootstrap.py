@@ -41,6 +41,8 @@ SDK_PACKAGE_ROOTS = {'build-tools', 'cmdline-tools', 'platforms'}
 SDK_ROOT_DIRECTORIES = {
     'build-tools', 'cmdline-tools', 'licenses', 'platforms',
 }
+SDK_ROOT_OPTIONAL_FILE = '.knownPackages'
+SDK_ROOT_OPTIONAL_FILE_MAX_BYTES = 64 * 1024
 SDK_DOWNLOAD_PROPERTY = '-Pandroid.builder.sdkDownload=false'
 GRADLE_NATIVE_POLICY = '-Dorg.gradle.native=false'
 AAPT2_CACHE = (
@@ -209,10 +211,11 @@ def sdk_manifest_observation() -> dict[str, list[str]]:
     return {'installed': sorted(installed), 'malformed': malformed}
 
 
-def sdk_root_observation() -> list[dict[str, str]]:
-    entries: list[dict[str, str]] = []
-    for child in ANDROID_HOME.iterdir():
-        mode = child.lstat().st_mode
+def sdk_root_observation(sdk_root: Path = ANDROID_HOME) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    for child in sdk_root.iterdir():
+        child_stat = child.lstat()
+        mode = child_stat.st_mode
         if stat.S_ISLNK(mode):
             kind = 'symlink'
         elif stat.S_ISDIR(mode):
@@ -221,8 +224,53 @@ def sdk_root_observation() -> list[dict[str, str]]:
             kind = 'file'
         else:
             kind = 'other'
-        entries.append({'name': child.name, 'kind': kind})
+        entry: dict[str, object] = {'name': child.name, 'kind': kind}
+        if child.name == SDK_ROOT_OPTIONAL_FILE and kind == 'file':
+            entry['size_bytes'] = child_stat.st_size
+        entries.append(entry)
     return sorted(entries, key=lambda entry: entry['name'])
+
+
+def sdk_root_observation_is_valid(entries: object) -> bool:
+    if not isinstance(entries, list):
+        return False
+
+    names: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return False
+        name = entry.get('name')
+        kind = entry.get('kind')
+        if not isinstance(name, str):
+            return False
+        names.append(name)
+
+        if name in SDK_ROOT_DIRECTORIES:
+            if kind != 'directory' or set(entry) != {'name', 'kind'}:
+                return False
+        elif name == SDK_ROOT_OPTIONAL_FILE:
+            size_bytes = entry.get('size_bytes')
+            if (
+                kind != 'file'
+                or type(size_bytes) is not int
+                or size_bytes < 0
+                or size_bytes > SDK_ROOT_OPTIONAL_FILE_MAX_BYTES
+                or set(entry) != {'name', 'kind', 'size_bytes'}
+            ):
+                return False
+        else:
+            return False
+
+    required_roots = SDK_ROOT_DIRECTORIES
+    observed_roots = set(names)
+    return (
+        len(names) == len(set(names))
+        and required_roots.issubset(names)
+        and (
+            observed_roots == required_roots
+            or observed_roots == required_roots | {SDK_ROOT_OPTIONAL_FILE}
+        )
+    )
 
 
 def sdk_version_observation() -> dict[str, list[str]]:
@@ -293,14 +341,16 @@ def check_sdk_package_set(
             'installed': expected_packages, 'malformed': [],
         },
     )
-    expected_roots = [
-        {'name': name, 'kind': 'directory'}
-        for name in sorted(SDK_ROOT_DIRECTORIES)
-    ]
     observe_check(
-        failures, f'{prefix}_package_roots', expected_roots,
+        failures, f'{prefix}_package_roots', {
+            'required_directories': sorted(SDK_ROOT_DIRECTORIES),
+            'optional_regular_file': {
+                'name': SDK_ROOT_OPTIONAL_FILE,
+                'maximum_bytes': SDK_ROOT_OPTIONAL_FILE_MAX_BYTES,
+            },
+        },
         sdk_root_observation,
-        lambda value: value == expected_roots,
+        sdk_root_observation_is_valid,
     )
     expected_versions = {
         'build-tools': ['36.0.0'],
