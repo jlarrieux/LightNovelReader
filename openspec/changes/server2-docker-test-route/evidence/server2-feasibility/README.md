@@ -1,3 +1,5 @@
+Historical record of the pre-correction probe candidate. Rules here that later changed (SDK root admission, single metadata file, full-suite status) are superseded; current policy is in design.md, specs/ and the Corrections section of tasks.md.
+
 # Server2 feasibility probe (not the release candidate)
 
 This evidence candidate records the Overlord's pre-Design server2 probe and a review-driven SDK-root validation correction. It checks that the pinned JDK, Android resource tooling, and a focused unit-test selection work when project and writable Gradle state are placed on the runner's 1 GiB `noexec` `/tmp`. Gradle's optional native integrations are disabled because the runner's image root is read-only.
