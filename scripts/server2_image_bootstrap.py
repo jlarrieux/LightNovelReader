@@ -15,14 +15,14 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from server2_verification_metadata import assemble_parts
+
 
 ROOT = Path('/opt/project')
 ANDROID_HOME = Path('/opt/android-sdk')
 GRADLE_HOME = Path('/opt/gradle-home')
 GRADLE_RO_CACHE = Path('/opt/gradle-ro-dependency-cache')
-ROUTE_VERIFICATION_METADATA = (
-    ROOT / 'scripts/server2-verification-metadata.xml'
-)
+ROUTE_VERIFICATION_PARTS = ROOT / 'scripts/server2-verification-metadata'
 GRADLE_VERIFICATION_METADATA = ROOT / 'gradle/verification-metadata.xml'
 PREFETCH_SCRIPT = ROOT / 'scripts/server2-prefetch.init.gradle'
 WRAPPER_PROPERTIES = ROOT / 'gradle/wrapper/gradle-wrapper.properties'
@@ -167,17 +167,7 @@ def install_route_verification_metadata() -> None:
         'no gradle/verification-metadata.xml in source checkout',
         'already present',
     )
-    source_stat = ROUTE_VERIFICATION_METADATA.lstat()
-    require(
-        'route verification metadata source',
-        stat.S_ISREG(source_stat.st_mode) and source_stat.st_size > 0,
-        'non-empty regular scripts/server2-verification-metadata.xml',
-        {
-            'regular': stat.S_ISREG(source_stat.st_mode),
-            'size': source_stat.st_size,
-        },
-    )
-    source_bytes = ROUTE_VERIFICATION_METADATA.read_bytes()
+    source_bytes = assemble_parts(ROUTE_VERIFICATION_PARTS)
     source_digest = hashlib.sha256(source_bytes).hexdigest()
     GRADLE_VERIFICATION_METADATA.write_bytes(source_bytes)
     staged_bytes = GRADLE_VERIFICATION_METADATA.read_bytes()

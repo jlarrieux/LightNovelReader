@@ -199,7 +199,10 @@ The checked inputs are:
 - Gradle `9.3.1`, from `gradle-9.3.1-bin.zip`, SHA-256
   `b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06`.
 - Maven and Gradle plugin artifacts, checked against the route-only SHA-256
-  manifest at `scripts/server2-verification-metadata.xml` in strict mode.
+  manifest assembled from ordered text parts in
+  `scripts/server2-verification-metadata/` in strict mode. The current parts
+  concatenate to SHA-256
+  `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`.
 
 The Android SDK repository metadata and SDK package payloads are not
 individually pinned by digest. They are fetched from Google's SDK repository
@@ -210,24 +213,28 @@ requires another license.
 
 Gradle only discovers verification metadata at its default
 `gradle/verification-metadata.xml` path. This repository keeps the route
-manifest under `scripts/`, so ordinary laptop builds and Android Studio sync
-do not load it. The image bootstrap checks and copies those exact bytes to
-Gradle's default path inside the image, and both image prefetch and the test
-task use `--dependency-verification=strict`. Headless checks cannot prove
-Android Studio sync; if sync reports a verification failure, check for an
-accidental default-path metadata file and review the Sync dependency report.
+parts under `scripts/server2-verification-metadata/`, so ordinary laptop
+builds and Android Studio sync do not load them. One shared helper validates
+and assembles the ordered parts; the image bootstrap stages those exact bytes
+at Gradle's default path, and the test entry independently checks the staged
+bytes against the parts. Both image prefetch and the test task use
+`--dependency-verification=strict`. Headless checks cannot prove Android
+Studio sync; if sync reports a verification failure, check for an accidental
+default-path metadata file and review the Sync dependency report.
 
 To generate or refresh the route manifest after changing dependencies, use a
-disposable checkout outside this working tree. For a refresh, copy the current
-route manifest to Gradle's default path in that checkout so prior entries are
-preserved. For the initial generation, leave the default path absent and let
+disposable checkout outside this working tree. For a refresh, assemble the
+current parts at Gradle's default path in that checkout so prior entries are
+preserved. For initial generation, leave the default path absent and let
 Gradle create it. Then run the guarded prefetch metadata generation command
 with a fresh Gradle user home. This command writes candidate checksums; the
 image prefetch and offline test path still require strict verification.
 
 ```bash
-if [ -f scripts/server2-verification-metadata.xml ]; then
-  cp scripts/server2-verification-metadata.xml gradle/verification-metadata.xml
+if [ -d scripts/server2-verification-metadata ]; then
+  python3 scripts/server2_verification_metadata.py assemble \
+    --parts-dir scripts/server2-verification-metadata \
+    --output gradle/verification-metadata.xml
 fi
 GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 \
   --dependency-verification=strict \
@@ -237,9 +244,35 @@ GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 \
 ```
 
 Review every generated component identity and SHA-256 value against its
-intended repository and version before updating
-`scripts/server2-verification-metadata.xml`. Remove the temporary default-path
-file afterward. Never run this generation command in the normal checkout.
+intended repository and version. Split only at line boundaries with the shared
+helper, then prove that reassembly is byte-identical to the generated XML
+before replacing the committed parts:
+
+```bash
+set -eu
+candidate_parts=scripts/server2-verification-metadata-candidate
+test ! -e "$candidate_parts"
+python3 scripts/server2_verification_metadata.py split \
+  --input gradle/verification-metadata.xml --parts-dir "$candidate_parts"
+candidate_tmp="$(mktemp -d)"
+python3 scripts/server2_verification_metadata.py assemble \
+  --parts-dir "$candidate_parts" --output "$candidate_tmp/assembled.xml"
+cmp gradle/verification-metadata.xml "$candidate_tmp/assembled.xml"
+sha256sum gradle/verification-metadata.xml "$candidate_tmp/assembled.xml"
+rm -r "$candidate_tmp"
+if [ -e scripts/server2-verification-metadata ]; then
+  rm -r scripts/server2-verification-metadata
+fi
+mv "$candidate_parts" scripts/server2-verification-metadata
+rm gradle/verification-metadata.xml
+test ! -e gradle/verification-metadata.xml
+```
+
+Use one to three regular, non-empty `part-NN.xml` files of at most 180,000
+bytes each; the helper rejects gaps, symlinks, empty parts, and any other
+directory entry.
+Never run this generation command in the normal checkout or leave the
+temporary default-path file there.
 
 The initial minimum is 235 executed, non-skipped test cases: the reviewed
 inventory contains 235 `@Test` declarations in 18 Java/Kotlin test files. The

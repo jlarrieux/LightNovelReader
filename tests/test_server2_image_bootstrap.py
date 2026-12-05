@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,8 +12,10 @@ from types import ModuleType
 
 
 def load_image_bootstrap() -> ModuleType:
-    path = Path(__file__).resolve().parents[1] / 'scripts'
-    path = path / 'server2_image_bootstrap.py'
+    scripts_directory = Path(__file__).resolve().parents[1] / 'scripts'
+    if str(scripts_directory) not in sys.path:
+        sys.path.insert(0, str(scripts_directory))
+    path = scripts_directory / 'server2_image_bootstrap.py'
     spec = importlib.util.spec_from_file_location(
         'server2_image_bootstrap_under_test', path,
     )

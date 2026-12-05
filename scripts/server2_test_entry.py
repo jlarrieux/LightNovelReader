@@ -19,6 +19,7 @@ from server2_result_gate import (
     require_empty_exclusions,
     validate_results,
 )
+from server2_verification_metadata import assemble_parts
 
 
 SOURCE = Path('/opt/project')
@@ -73,11 +74,17 @@ def require_runner_environment() -> None:
         raise ResultGateError('pinned Android SDK inputs are unavailable')
     if not DEPENDENCY_CACHE.is_dir():
         raise ResultGateError('read-only dependency cache is unavailable')
-    route_metadata = SOURCE / 'scripts/server2-verification-metadata.xml'
+    route_parts = SOURCE / 'scripts/server2-verification-metadata'
     staged_metadata = SOURCE / 'gradle/verification-metadata.xml'
-    if not route_metadata.is_file() or not staged_metadata.is_file():
+    if not staged_metadata.is_file():
         raise ResultGateError('route verification metadata is not staged')
-    if route_metadata.read_bytes() != staged_metadata.read_bytes():
+    try:
+        route_metadata = assemble_parts(route_parts)
+    except RuntimeError as error:
+        raise ResultGateError(
+            'route verification metadata parts are invalid'
+        ) from error
+    if route_metadata != staged_metadata.read_bytes():
         raise ResultGateError('staged route verification metadata differs')
 
     try:

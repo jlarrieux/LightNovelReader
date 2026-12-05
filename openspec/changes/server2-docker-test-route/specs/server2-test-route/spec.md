@@ -57,7 +57,7 @@ The entry script SHALL fail if Gradle results are absent or malformed, if no exe
 - **THEN** it rejects both inputs; a valid executed test fixture at its declared floor passes
 
 ### Requirement: Dependency verification is scoped to the temporary route
-The Gradle verification metadata for this route SHALL be stored at `scripts/server2-verification-metadata.xml`, copied byte-for-byte to Gradle's default metadata path inside the image, and enabled with `--dependency-verification=strict` during both image prefetch and offline test execution. The repository SHALL NOT contain `gradle/verification-metadata.xml` at the default lookup path. Therefore ordinary laptop and Android Studio builds SHALL not load this route-only manifest. Documentation SHALL explain this effect and give the reviewed refresh procedure, which generates metadata in a disposable checkout and requires reviewing component identities and SHA-256 values before updating the route manifest.
+The Gradle verification metadata for this route SHALL be stored as ordered text parts under `scripts/server2-verification-metadata/`, outside Gradle's default lookup path. Part names SHALL be exactly `part-NN.xml`, numbered contiguously from `part-01.xml`, with one to three parts total; each part SHALL be a non-empty regular file no larger than 180,000 bytes, and the directory SHALL contain no other entries. A shared helper SHALL fail closed on malformed parts and assemble their concatenated bytes for image bootstrap and test-entry verification. The assembled metadata SHALL be staged byte-for-byte at Gradle's default path inside the image and enabled with `--dependency-verification=strict` during both image prefetch and offline test execution. The repository SHALL NOT contain `gradle/verification-metadata.xml` at the default lookup path. Therefore ordinary laptop and Android Studio builds SHALL not load this route-only manifest. Documentation SHALL explain this effect and give the reviewed refresh procedure, which generates metadata in a disposable checkout, reviews component identities and SHA-256 values, splits only at line boundaries, and proves byte-identical reassembly before updating the route parts.
 
 #### Scenario: Ordinary build does not load route metadata
 - **WHEN** an ordinary laptop build or Android Studio sync runs without a route image
@@ -66,6 +66,10 @@ The Gradle verification metadata for this route SHALL be stored at `scripts/serv
 #### Scenario: Route dependency metadata is refreshed
 - **WHEN** a dependency used by the route changes
 - **THEN** maintainers generate metadata in a disposable checkout, review every component and checksum, update the route-scoped manifest, and retain strict verification for prefetch and test execution
+
+#### Scenario: Route metadata parts are malformed
+- **WHEN** a part is missing, empty, oversized, a symlink, or the parts directory contains an extra entry
+- **THEN** the shared helper refuses assembly and the route does not proceed with partial metadata
 
 ### Requirement: Resource use and temporary lifecycle are documented
 The entry script SHALL record measured `/tmp` capacity, initial use, peak use, final use, and remaining space for the test run. Acceptance evidence SHALL also record server2 filesystem and Docker-root free-space measurements before, during, and after the image/run lifecycle, sufficient to show the shared runner's 20 GiB admission threshold and 10 GiB abort floor were respected. `README.md` SHALL describe the route, its limits, the dependency-verification scope, the measurements, and its retirement condition.

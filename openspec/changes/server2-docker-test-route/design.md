@@ -55,24 +55,36 @@ Probe 5 measured Docker-root free space on server2 at 28,613,734,400 bytes befor
 
 This design chooses route-scoped verification (choice B under the Overlord's
 2026-12-04 ruling), so the manifest does not apply to ordinary development
-builds. Keep the reviewed SHA-256 metadata at
-`scripts/server2-verification-metadata.xml`, outside Gradle's default lookup
-path. The image bootstrap must require a regular, non-empty source file, copy
-its exact bytes to `/opt/project/gradle/verification-metadata.xml`, and verify
-the copied bytes before either Gradle invocation. Both image dependency
-prefetch and the offline test command pass
-`--dependency-verification=strict`. A missing manifest, missing component
-entry, or mismatched checksum therefore fails the route. There is no fallback
+builds. Keep the reviewed SHA-256 metadata as ordered text parts under
+`scripts/server2-verification-metadata/`, outside Gradle's default lookup path.
+One shared helper validates and assembles the parts for both image bootstrap
+and test-entry verification. The bootstrap copies the assembled bytes to
+`/opt/project/gradle/verification-metadata.xml` and verifies that staged copy
+before either Gradle invocation. Both image dependency prefetch and the
+offline test command pass `--dependency-verification=strict`. A missing part,
+component entry, or checksum therefore fails the route. There is no fallback
 path that omits the copy or strict flag. Since the repository checkout has no
 `gradle/verification-metadata.xml`, ordinary builds and Android Studio sync do
 not see route metadata.
 
+The original 334,870-byte XML exceeded the review package's 250,000-character
+per-file limit. The ordered parts keep each diff reviewable while preserving
+the exact assembled bytes and every component checksum. The current part set
+assembles to SHA-256
+`345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`.
+
 To refresh the route manifest, use a disposable checkout outside this
-working tree. Copy `scripts/server2-verification-metadata.xml` to
-`gradle/verification-metadata.xml` in that disposable checkout, then run the
-route prefetch metadata-generation path with a fresh Gradle user home:
+working tree. For refreshes, assemble the current parts to
+`gradle/verification-metadata.xml` in that checkout first. For initial
+generation, leave the default path absent. Then run the route prefetch
+metadata-generation path with a fresh Gradle user home:
 
 ```bash
+if [ -d scripts/server2-verification-metadata ]; then
+  python3 scripts/server2_verification_metadata.py assemble \
+    --parts-dir scripts/server2-verification-metadata \
+    --output gradle/verification-metadata.xml
+fi
 GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 \
   --dependency-verification=strict \
   -Pandroid.builder.sdkDownload=false \
@@ -85,12 +97,16 @@ depending on a test task and explicitly resolves
 `:app:debugUnitTestRuntimeClasspath`. Its graph guard rejects any Gradle
 `Test` task, and the runtime resolution captures test-only artifacts. Review
 each generated component and SHA-256 against its intended repository and
-version before copying the generated file back to
-`scripts/server2-verification-metadata.xml`. Delete the disposable checkout's
-`gradle/verification-metadata.xml` after copying it, and verify that
-`test ! -e gradle/verification-metadata.xml` succeeds in the application
-working tree. The generator must never run in this checkout, and the copied
-route manifest is never left at Gradle's default path here.
+version. Use the same helper to split the generated XML at line boundaries
+into a temporary candidate directory, assemble it again, and compare the
+assembled bytes and SHA-256 to the generated file. One to three parts are
+allowed; each must be a regular, non-empty `part-NN.xml` file no larger than
+180,000 bytes. The helper rejects gaps, extra entries, symlinks, and empty
+parts. Only after the component and checksum review and byte comparison should
+the candidate directory replace `scripts/server2-verification-metadata/`.
+Remove the disposable checkout's
+`gradle/verification-metadata.xml` afterward. The generator must never run in
+this checkout, and the generated default-path file is never left here.
 
 This metadata is route-scoped; no checksum-generation command is needed for
 ordinary debug, release, androidTest, or Studio sync paths. The earlier Probe
@@ -123,13 +139,13 @@ the source/copy digest and demonstrate that removing either the staged file
 or strict flag is impossible in the admitted route command path.
 
 Android Studio sync cannot be run headlessly, so that path remains an explicit
-limitation. Because `scripts/server2-verification-metadata.xml` is outside
+limitation. Because `scripts/server2-verification-metadata/` is outside
 Gradle's lookup path and no default-path file is committed, sync should resolve
 dependencies as before. If Android Studio reports `Dependency verification
 failed` with a configuration and artifact, inspect the Sync result and
 Gradle's dependency-verification report, then check for an accidental
 `gradle/verification-metadata.xml` in the checkout. Remove only that
-accidental file, confirm the route manifest remains under `scripts/`, and
+accidental file, confirm the route parts remain under `scripts/`, and
 rerun Sync. Do not copy route metadata into the normal checkout to repair a
 Studio sync failure. Implementation must report that headless verification
 cannot prove Studio sync.

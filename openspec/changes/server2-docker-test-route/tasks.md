@@ -8,9 +8,17 @@
 - `scripts/server2_test_entry.py` run the full offline unit-test task and record /tmp use inside the runner container.
 - `scripts/server2_result_gate.py` reject missing, malformed, skipped-only, or below-floor Gradle result data.
 - `tests/test_server2_result_gate.py` exercise the result gate's missing-results, skipped-only, and executed-test cases.
+- `scripts/server2-verification-metadata.xml` remove the superseded monolithic metadata file.
+- `scripts/server2-verification-metadata/part-01.xml` store the first reviewed metadata part.
+- `scripts/server2-verification-metadata/part-02.xml` store the second reviewed metadata part.
+- `scripts/server2_verification_metadata.py` assemble the metadata for the route and split refresh output at line boundaries.
+- `tests/test_server2_verification_metadata.py` cover exact reassembly and fail-closed part admission.
+- `tests/test_server2_image_bootstrap.py` load the shared helper when testing image-bootstrap admission.
 - `gradle/wrapper/gradle-wrapper.properties` pin the existing Gradle distribution with its SHA-256 checksum.
-- `scripts/server2-verification-metadata.xml` hold strict route-scoped SHA-256 verification metadata for Maven artifacts.
 - `server2-test-exclusions.json` declare the empty test-exclusion inventory for acceptance.
+- `openspec/changes/server2-docker-test-route/design.md` document why the metadata is split and the unchanged route contract.
+- `openspec/changes/server2-docker-test-route/specs/server2-test-route/spec.md` specify the part-set assembly contract.
+- `openspec/changes/server2-docker-test-route/tasks.md` record the approved Implementation amendment and completed work.
 - `README.md` (checklist: readme) describe the server2 test route, its limits, verification behavior, and exit condition.
 
 ## Tasks
@@ -18,7 +26,8 @@
 ### 1. Build a pinned image and prepare offline dependencies
 
 - [x] Add the repository Dockerfile and image bootstrap using the digest-pinned Python and JDK images, the command-line tools archive SHA-256, exact SDK package paths, the wrapper distribution checksum, and strict Gradle dependency verification. Accept only `android-sdk-license` token `24333f8a63b6825ea9c5514f83c2829b004d1fee`; fail if the pinned packages require another license. State which inputs remain unpinned and why.
-- [x] Add the Gradle prefetch init script and runner declaration. Prefetch the `:app:testDebugUnitTest` prerequisite graph and runtime dependencies without executing a test task; reject a graph containing any Gradle `Test` task. Keep verification metadata at `scripts/server2-verification-metadata.xml`, copy and byte-check it at Gradle's default path only inside the image, and require `--dependency-verification=strict` for prefetch and test execution.
+- [x] Add the Gradle prefetch init script and runner declaration. Prefetch the `:app:testDebugUnitTest` prerequisite graph and runtime dependencies without executing a test task; reject a graph containing any Gradle `Test` task. Keep verification metadata outside Gradle's default path, assemble it from the reviewed part set, byte-check it at the default path only inside the image, and require `--dependency-verification=strict` for prefetch and test execution.
+- [x] Store the unchanged metadata bytes as one to three contiguous line-boundary text parts no larger than 180,000 bytes, and use one shared helper from image bootstrap, test entry, and the disposable-checkout refresh procedure. Reject gaps, extra entries, symlinks, empty parts, and missing directories; cover those cases plus byte-identical round-trip assembly in focused laptop tests.
 - [x] Keep the image free of Docker `VOLUME` declarations and local credentials. Do not require or copy `local.properties`; keep the image-build download/prefetch path distinct from test execution.
 
 ### 2. Run the suite in the constrained test container
@@ -39,6 +48,7 @@
 - [x] Run the result-gate negative control and permitted focused checks. Verify ordinary Gradle dependency resolution with empty Gradle user homes and no default-path `gradle/verification-metadata.xml`; include `:app:assembleDebug`, `:app:assembleRelease`, `:app:assembleDebugAndroidTest`, and the guarded prefetch task without executing tests.
 - [x] Do not run the full unit-test suite, `test`, `check`, or `build` on the laptop without a test selection. Do not build or run the Docker image on the laptop, access server2, boot an emulator, or change app behavior, dependencies, toolchains, the shared runner, or unrelated untracked paths.
 - [x] Commit only this change's reviewed deliverable paths on `main`, after reviewing the exact staged path list. Leave pre-existing unrelated untracked paths untouched.
+- [x] Run the focused verification-metadata and bootstrap checks, `openspec validate server2-docker-test-route --strict`, and the read-only archive collision guard.
 
 ## Release (Overlord-only)
 
