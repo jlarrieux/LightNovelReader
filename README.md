@@ -173,15 +173,15 @@ capacity plus initial, peak, and final use and remaining space. The runner also
 requires 20 GiB free disk at admission and aborts below 10 GiB; each acceptance
 run records fresh server2 filesystem and Docker-root measurements.
 
-Overlord acceptance run `8495aeb6-bc51-49a4-9a5a-56407f2f724a` passed from a
-clean checkout of commit `b666a6d554b47546fc4e3a459a18dccc18e55aa0`. The full
-`:app:testDebugUnitTest` task reported and executed all 235 non-skipped tests
-with an empty exclusion inventory. In the network-disabled test container,
-`/tmp` started empty, peaked at 836,190,208 bytes used, and retained 237,551,616
-bytes on its 1 GiB capacity. The runner's Docker-root sampler recorded a
-24,155,172,864-byte minimum; an independent Overlord sampler recorded
-23,542,312,960 bytes, above the 10 GiB floor. See the
-[acceptance evidence](openspec/changes/server2-docker-test-route/evidence/server2-acceptance-run-2/summary.md)
+Overlord acceptance run `d4a0eeaf-ef3a-44a8-b944-ad4d0ca2f0c4` passed from a
+clean checkout of commit `3726b3e7b109e2e7ff01eb4c5bb24b1113733d83`, the final
+runtime tree. The full `:app:testDebugUnitTest` task reported and executed all
+235 non-skipped tests with an empty exclusion inventory. In the
+network-disabled test container, `/tmp` started empty, peaked at 836,272,128
+bytes used, and retained 237,469,696 bytes on its 1 GiB capacity. The runner's
+Docker-root sampler recorded a 25,052,487,680-byte minimum, above the 10 GiB
+abort floor; cleanup completed and the image ID set was unchanged. See the
+[acceptance evidence](openspec/changes/server2-docker-test-route/evidence/server2-acceptance-run-3/summary.md)
 for the measured details and source records.
 
 The checked inputs are:
