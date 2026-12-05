@@ -164,6 +164,9 @@ prefetch task rejects any Gradle `Test` task. Actual test execution happens
 only in the runner's network-disabled container, so tests cannot reach the
 live backend at `http://10.0.100.1:8880` or a database.
 
+See the root [AGENTS.md](AGENTS.md#tests-and-builds-server2) for where builds
+and tests may run, the server2 command, and the recovery procedure.
+
 The runner keeps its fixed controls: read-only image root, no network, 1 GiB
 `noexec` `/tmp`, 64 MiB shared memory, four CPUs, 8 GiB memory, 512 pids, and a
 30-minute test deadline. The test entry copies source and writable Gradle

@@ -35,3 +35,98 @@ Deploying is routine, but verification is not optional:
 
 The rest of the Overlord operating contract is the `overlord` skill. Where this file and
 that skill disagree about deployment, this file wins.
+
+## Tests and builds: server2
+
+### Where work runs
+
+- The full `:app:testDebugUnitTest` suite runs on server2 through the committed
+  `.server2-docker-runner.json` route. Never run the full suite on this laptop.
+  If server2 refuses the run or is unavailable, there is no laptop fallback and
+  no exception to request (workspace `AGENTS.md`, Jean, 2026-12-04).
+- Only incremental APK builds run on this laptop. A cold or full build that
+  needs to produce an APK waits for the server2 build design; neither cold nor
+  full builds run on this laptop (Jean, 2026-12-05; Akasha task
+  `6b139334bc828771990b8429`, “Warm builds only”). The current server2 route
+  does not return an APK.
+- Quick incremental builds, installing a warm-built APK on a phone or emulator,
+  and manual checks stay on the laptop. Focused unit tests for named classes
+  (`--tests`) in a warm checkout also stay on the laptop.
+- Server2 currently supports only its clean Docker image build and the full
+  `:app:testDebugUnitTest` suite. It returns bounded result data and logs. Do
+  not use this route for APK production or other Gradle tasks.
+- Instrumented and emulator tests are undecided (Akasha task
+  `6b13791fa7a7123e602a23ca`). Do not claim that they run on server2 or add a
+  separate rule for them; workspace rules continue to apply.
+
+### Decide before starting Gradle
+
+Use these observable definitions before invoking Gradle:
+
+- A **warm checkout** has, in this same checkout, a successful APK build in
+  `app/build/outputs/apk/` and an existing non-empty Gradle user cache at
+  `$GRADLE_USER_HOME` (or `~/.gradle` when unset). A **cold checkout** is one
+  missing either observable condition. Do not start a laptop Gradle build or
+  focused test from a cold checkout.
+- An **incremental APK build** requests an APK-producing task without `clean`,
+  `build`, or `check`, and the checkout is warm. This is the only build that
+  may run on the laptop.
+- A **cold build** is any build from a cold checkout. A **full build** requests
+  `build` or `check`, or includes `clean`, regardless of checkout state. Cold
+  and full builds do not run on the laptop because Gradle `build` and `check`
+  tasks run unit-test tasks and therefore run the full suite. If a cold or full
+  build must produce an APK, wait for the server2 build design.
+
+### Run the full suite on server2
+
+Only the Overlord or the interactive session runs this route. Implementers,
+reviewers, and directors do not use SSH or `sudo` to reach server2. An
+implementer commits the requested change and hands the commit to the Overlord.
+The Overlord or interactive session checks out that full commit in a separate
+checkout and uses the shared runner at
+`/home/jeannius/programming/misc/homelab-scripts-shared/scripts/server2_docker_runner.py`.
+Its read-only runbook is
+`/home/jeannius/programming/misc/homelab-scripts-shared/docs/runbooks/server2-docker-runner.md`.
+
+Before running, require `git status --porcelain --untracked-files=all` to be
+empty, including untracked files; select the full commit ID; use a non-empty
+regular `known_hosts` file whose server2 host key has been verified out of
+band; and choose a new output directory that does not already exist. Set
+`SERVER_USERNAME` and `SERVER_PASSWORD` in the process environment without
+printing them or writing them to files. The runner enforces these checks and
+does not use `sudo`.
+
+From the clean checkout, set `COMMIT` to its full commit ID, `KNOWN_HOSTS` to
+the verified file, and `OUT` to a new output directory. Ensure the two
+credentials are already set in the environment, then run:
+
+```sh
+python3 /home/jeannius/programming/misc/homelab-scripts-shared/scripts/server2_docker_runner.py plan --repo "$PWD" --commit "$COMMIT"
+python3 /home/jeannius/programming/misc/homelab-scripts-shared/scripts/server2_docker_runner.py run --repo "$PWD" --commit "$COMMIT" --known-hosts "$KNOWN_HOSTS" --output-dir "$OUT"
+```
+
+`plan` is local-only and does not need credentials. `run` prints its run UUID
+before remote execution. Record that UUID immediately. Exit `0` is a pass only
+when `result.json` says `outcome: "passed"`, the full test count is at least
+the 235-test committed floor with zero exclusions, and result evidence says
+build, test, inspection, and cleanup all passed. Record the commit, run ID,
+outcome, executed and reported test counts, exclusions, `/tmp` peak bytes, and
+cleanup state. Keep `result.json`, `build.log`, `test.log`, and any other
+run-specific evidence together under the output directory; the runner bounds
+the returned result and logs.
+
+For any non-zero exit, do not report a pass. Exit `1` means the image build or
+declared test failed; `2` means admission was refused; `3` means evidence is
+incomplete or cleanup is pending. For exit `4` or a lost response, use the
+printed UUID with `status` and a different new output directory; never start
+a duplicate run:
+
+```sh
+python3 /home/jeannius/programming/misc/homelab-scripts-shared/scripts/server2_docker_runner.py status --run-id "$RUN_ID" --known-hosts "$KNOWN_HOSTS" --output-dir "$STATUS_OUT"
+```
+
+An active status result also exits `4`; retain the same run ID and query status
+again. Exit `64` means invalid command syntax. Preserve the result and logs for
+diagnosis. Never prune or remove server2 images. This temporary route remains
+in effect until Akasha task `6b1357eec6eaa4e3d43c2039` retires it; whoever
+retires the route updates this section.
