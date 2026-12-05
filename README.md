@@ -151,3 +151,92 @@ For issues, questions, or suggestions:
 ---
 
 **Note**: This app is for personal use only. Please respect the copyright and terms of service of the websites you access.
+
+## Temporary server2 unit-test route
+
+The complete `:app:testDebugUnitTest` suite can be run from a clean committed
+checkout through the shared server2 Docker runner using the root
+`.server2-docker-runner.json` declaration. The route is temporary and does not
+change app behavior, dependencies, toolchains, or the shared runner. Do not
+build or run this image on a laptop. The image build may use the network to
+download pinned inputs and prefetch Gradle dependencies, but its guarded
+prefetch task rejects any Gradle `Test` task. Actual test execution happens
+only in the runner's network-disabled container, so tests cannot reach the
+live backend at `http://10.0.100.1:8880` or a database.
+
+The runner keeps its fixed controls: read-only image root, no network, 1 GiB
+`noexec` `/tmp`, 64 MiB shared memory, four CPUs, 8 GiB memory, 512 pids, and a
+30-minute test deadline. The test entry copies source and writable Gradle
+state to `/tmp`, leaves executables and native libraries on the image root,
+uses offline Gradle with strict dependency verification, and records `/tmp`
+capacity plus initial, peak, and final use and remaining space. The runner also
+requires 20 GiB free disk at admission and aborts below 10 GiB; the Overlord
+records fresh server2 filesystem and Docker-root measurements for acceptance.
+
+The checked inputs are:
+
+- Python base image `docker.io/library/python:3.12-slim-bookworm`, manifest
+  SHA-256 `1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d`.
+- JDK base image `docker.io/library/eclipse-temurin:17-jdk-jammy`, manifest
+  SHA-256 `67c4f7e95133c2013ad8cd5de9c833afa970c70fa158fac500c8130054d75553`.
+- Android command-line tools archive
+  `commandlinetools-linux-15859902_latest.zip`, SHA-256
+  `4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583`, with
+  the extracted package path and revision checked as `cmdline-tools;22.0` / `22.0`.
+- Android SDK packages `platforms;android-36` and `build-tools;36.0.0`, installed
+  by exact package path on stable channel 0.
+- Gradle `9.3.1`, from `gradle-9.3.1-bin.zip`, SHA-256
+  `b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06`.
+- Maven and Gradle plugin artifacts, checked against the route-only SHA-256
+  manifest at `scripts/server2-verification-metadata.xml` in strict mode.
+
+The Android SDK repository metadata and SDK package payloads are not
+individually pinned by digest. They are fetched from Google's SDK repository
+over TLS, with exact SDK package paths and versions checked after installation.
+The only accepted SDK license is `android-sdk-license` with token
+`24333f8a63b6825ea9c5514f83c2829b004d1fee`; package installation fails if it
+requires another license.
+
+Gradle only discovers verification metadata at its default
+`gradle/verification-metadata.xml` path. This repository keeps the route
+manifest under `scripts/`, so ordinary laptop builds and Android Studio sync
+do not load it. The image bootstrap checks and copies those exact bytes to
+Gradle's default path inside the image, and both image prefetch and the test
+task use `--dependency-verification=strict`. Headless checks cannot prove
+Android Studio sync; if sync reports a verification failure, check for an
+accidental default-path metadata file and review the Sync dependency report.
+
+To generate or refresh the route manifest after changing dependencies, use a
+disposable checkout outside this working tree. For a refresh, copy the current
+route manifest to Gradle's default path in that checkout so prior entries are
+preserved. For the initial generation, leave the default path absent and let
+Gradle create it. Then run the guarded prefetch metadata generation command
+with a fresh Gradle user home. This command writes candidate checksums; the
+image prefetch and offline test path still require strict verification.
+
+```bash
+if [ -f scripts/server2-verification-metadata.xml ]; then
+  cp scripts/server2-verification-metadata.xml gradle/verification-metadata.xml
+fi
+GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 \
+  --dependency-verification=strict \
+  -Pandroid.builder.sdkDownload=false \
+  -I scripts/server2-prefetch.init.gradle \
+  :app:server2PrefetchDebugUnitTestInputs
+```
+
+Review every generated component identity and SHA-256 value against its
+intended repository and version before updating
+`scripts/server2-verification-metadata.xml`. Remove the temporary default-path
+file afterward. Never run this generation command in the normal checkout.
+
+The initial minimum is 235 executed, non-skipped test cases: the reviewed
+inventory contains 235 `@Test` declarations in 18 Java/Kotlin test files. The
+entry script checks both Gradle XML results and that source inventory. When a
+test is added, raise the committed floor to the new reviewed inventory count
+in the same change; never lower it or use exclusions to pass. The root
+`server2-test-exclusions.json` is empty, and the result-gate negative control
+is `python3 tests/test_server2_result_gate.py`.
+
+This route retires when Janus task `6b1320f35729529b263b0ba7` has Janus run the
+suite and removes the temporary Docker route.

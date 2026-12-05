@@ -1,0 +1,53 @@
+import org.gradle.api.tasks.testing.Test
+
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app')
+    if (app == null) {
+        throw new GradleException('server2 prefetch requires :app')
+    }
+
+    def unitTest = app.tasks.named('testDebugUnitTest')
+    def runtimeClasspath = app.configurations.findByName(
+        'debugUnitTestRuntimeClasspath'
+    )
+    if (runtimeClasspath == null || !runtimeClasspath.canBeResolved) {
+        throw new GradleException(
+            'server2 prefetch requires debugUnitTestRuntimeClasspath'
+        )
+    }
+
+    def prefetch = app.tasks.register('server2PrefetchDebugUnitTestInputs') {
+        group = 'verification'
+        description = 'Resolve and prepare inputs for the unit-test task without running tests.'
+        dependsOn {
+            def testTask = unitTest.get()
+            testTask.taskDependencies.getDependencies(testTask)
+        }
+    }
+
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.hasTask(prefetch.get())) {
+            def testTasks = graph.allTasks.findAll { it instanceof Test }
+            if (!testTasks.empty) {
+                throw new GradleException('server2 prefetch task graph must not contain test tasks')
+            }
+        }
+    }
+
+    prefetch.configure {
+        doLast {
+            def artifacts = runtimeClasspath.incoming.artifacts.artifacts
+            if (artifacts.empty) {
+                throw new GradleException(
+                    'server2 prefetch resolved no unit-test runtime artifacts'
+                )
+            }
+            if (artifacts.any { !it.file.isFile() }) {
+                throw new GradleException(
+                    'server2 prefetch found a missing unit-test runtime artifact'
+                )
+            }
+            println("SERVER2_PREFETCH_RUNTIME_ARTIFACTS=${artifacts.size()}")
+        }
+    }
+}

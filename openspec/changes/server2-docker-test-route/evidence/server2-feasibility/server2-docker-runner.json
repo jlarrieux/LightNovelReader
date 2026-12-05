@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "dockerfile": "openspec/changes/server2-docker-test-route/evidence/server2-feasibility/Dockerfile",
+  "context": ".",
+  "test_argv": [
+    "python3",
+    "openspec/changes/server2-docker-test-route/evidence/server2-feasibility/probe_entry.py"
+  ],
+  "shm_size_mib": 64
+}

@@ -1,0 +1,316 @@
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            BuildKit is currently disabled; enable it by removing the DOCKER_BUILDKIT=0
+            environment-variable.
+
+Sending build context to Docker daemon  7.173MB
+
+
+Step 1/9 : FROM docker.io/library/eclipse-temurin:17-jdk-jammy@sha256:67c4f7e95133c2013ad8cd5de9c833afa970c70fa158fac500c8130054d75553 AS java
+ ---> 10f3ca3306ab
+Step 2/9 : FROM docker.io/library/python:3.12-slim-bookworm@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d
+ ---> f4a31709c79e
+Step 3/9 : COPY --from=java /opt/java/openjdk /opt/java/openjdk
+ ---> 7f8b79f03c9f
+Step 4/9 : ENV JAVA_HOME=/opt/java/openjdk     JAVA_TOOL_OPTIONS=-Dorg.gradle.native=false     ANDROID_HOME=/opt/android-sdk     ANDROID_SDK_ROOT=/opt/android-sdk     GRADLE_USER_HOME=/opt/gradle-home     HOME=/tmp     TMPDIR=/tmp     PATH=/opt/java/openjdk/bin:/usr/local/bin:/usr/bin:/bin
+ ---> Running in 89e5c001d28b
+ ---> Removed intermediate container 89e5c001d28b
+ ---> 5644a7c27c86
+Step 5/9 : WORKDIR /opt/project
+ ---> Running in 61795503f757
+ ---> Removed intermediate container 61795503f757
+ ---> 70118d2b2c99
+Step 6/9 : COPY . /opt/project
+ ---> 0dd9ad8dc18e
+Step 7/9 : RUN python3 /opt/project/openspec/changes/server2-docker-test-route/evidence/server2-feasibility/bootstrap.py
+ ---> Running in 100ea4b93bdb
+Picked up JAVA_TOOL_OPTIONS: -Dorg.gradle.native=false
+WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
+The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
+To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
+
+Loading package information...                                                  
+Loading local repository...                                                     
+[                                       ] 3% Loading local repository...        
+[                                       ] 3% Fetch remote repository...         
+[=                                      ] 3% Fetch remote repository...         
+[=                                      ] 4% Fetch remote repository...         
+[=                                      ] 5% Fetch remote repository...         
+[==                                     ] 5% Fetch remote repository...         
+[==                                     ] 6% Fetch remote repository...         
+[==                                     ] 7% Fetch remote repository...         
+[==                                     ] 7% Computing updates...               
+[===                                    ] 8% Computing updates...               
+[===                                    ] 10% Computing updates...              
+[===                                    ] 10% Installing Android SDK Build-Tools
+[===                                    ] 10% Downloading build-tools_r36_linux.
+[====                                   ] 10% Downloading build-tools_r36_linux.
+[====                                   ] 11% Downloading build-tools_r36_linux.
+[====                                   ] 12% Downloading build-tools_r36_linux.
+[=====                                  ] 13% Downloading build-tools_r36_linux.
+[=====                                  ] 14% Downloading build-tools_r36_linux.
+[=====                                  ] 15% Downloading build-tools_r36_linux.
+[======                                 ] 15% Downloading build-tools_r36_linux.
+[======                                 ] 16% Downloading build-tools_r36_linux.
+[======                                 ] 17% Downloading build-tools_r36_linux.
+[=======                                ] 18% Downloading build-tools_r36_linux.
+[=======                                ] 19% Downloading build-tools_r36_linux.
+[=======                                ] 20% Downloading build-tools_r36_linux.
+[========                               ] 20% Downloading build-tools_r36_linux.
+[========                               ] 21% Downloading build-tools_r36_linux.
+[========                               ] 21% Unzipping...                      
+[========                               ] 21% Unzipping... android-16/NOTICE.txt
+[========                               ] 21% Unzipping... android-16/aapt      
+[========                               ] 21% Unzipping... android-16/aapt2     
+[========                               ] 22% Unzipping... android-16/aapt2     
+[========                               ] 22% Unzipping... android-16/aarch64-li
+[========                               ] 22% Unzipping... android-16/aidl      
+[========                               ] 22% Unzipping... android-16/apksigner 
+[========                               ] 22% Unzipping... android-16/arm-linux-
+[========                               ] 22% Unzipping... android-16/bcc_compat
+[========                               ] 22% Unzipping... android-16/core-lambd
+[========                               ] 22% Unzipping... android-16/d8        
+[========                               ] 22% Unzipping... android-16/dexdump   
+[=========                              ] 23% Unzipping... android-16/dexdump   
+[=========                              ] 23% Unzipping... android-16/i686-linux
+[=========                              ] 23% Unzipping... android-16/lld       
+[=========                              ] 23% Unzipping... android-16/llvm-rs-cc
+[=========                              ] 23% Unzipping... android-16/mipsel-lin
+[=========                              ] 23% Unzipping... android-16/runtime.pr
+[=========                              ] 23% Unzipping... android-16/source.pro
+[=========                              ] 23% Unzipping... android-16/split-sele
+[=========                              ] 23% Unzipping... android-16/x86_64-lin
+[=========                              ] 23% Unzipping... android-16/zipalign  
+[=========                              ] 23% Unzipping... android-16/lib/apksig
+[=========                              ] 23% Unzipping... android-16/lib/d8.jar
+[=========                              ] 24% Unzipping... android-16/lib/d8.jar
+[=========                              ] 25% Unzipping... android-16/lib/d8.jar
+[==========                             ] 25% Unzipping... android-16/lib/d8.jar
+[==========                             ] 25% Unzipping... android-16/lib64/libL
+[==========                             ] 26% Unzipping... android-16/lib64/libL
+[==========                             ] 27% Unzipping... android-16/lib64/libL
+[==========                             ] 27% Unzipping... android-16/lib64/libb
+[==========                             ] 27% Unzipping... android-16/lib64/libc
+[===========                            ] 28% Unzipping... android-16/lib64/libc
+[===========                            ] 29% Unzipping... android-16/lib64/libc
+[===========                            ] 29% Unzipping... android-16/lld-bin/ll
+[===========                            ] 30% Unzipping... android-16/lld-bin/ll
+[============                           ] 30% Unzipping... android-16/lld-bin/ll
+[============                           ] 31% Unzipping... android-16/lld-bin/ll
+[============                           ] 31% Unzipping... android-16/renderscri
+[============                           ] 32% Unzipping... android-16/renderscri
+[=============                          ] 33% Unzipping... android-16/renderscri
+[=====================                  ] 55% Unzipping... android-16/renderscri
+[=====================                  ] 55% Installing Android SDK Platform 36
+[=====================                  ] 55% Downloading platform-36_r02.zip...
+[======================                 ] 55% Downloading platform-36_r02.zip...
+[======================                 ] 56% Downloading platform-36_r02.zip...
+[======================                 ] 57% Downloading platform-36_r02.zip...
+[=======================                ] 58% Downloading platform-36_r02.zip...
+[=======================                ] 59% Downloading platform-36_r02.zip...
+[=======================                ] 60% Downloading platform-36_r02.zip...
+[========================               ] 60% Downloading platform-36_r02.zip...
+[========================               ] 61% Downloading platform-36_r02.zip...
+[========================               ] 62% Downloading platform-36_r02.zip...
+[=========================              ] 63% Downloading platform-36_r02.zip...
+[=========================              ] 64% Downloading platform-36_r02.zip...
+[=========================              ] 65% Downloading platform-36_r02.zip...
+[==========================             ] 65% Downloading platform-36_r02.zip...
+[==========================             ] 66% Downloading platform-36_r02.zip...
+[==========================             ] 66% Unzipping... android-16/renderscri
+[==========================             ] 66% Unzipping... android-36/android-st
+[==========================             ] 67% Unzipping... android-36/android-st
+[===========================            ] 68% Unzipping... android-36/android-st
+[===========================            ] 68% Unzipping... android-36/android.ja
+[===========================            ] 69% Unzipping... android-36/android.ja
+[===========================            ] 70% Unzipping... android-36/android.ja
+[============================           ] 70% Unzipping... android-36/android.ja
+[============================           ] 71% Unzipping... android-36/android.ja
+[============================           ] 72% Unzipping... android-36/android.ja
+[============================           ] 72% Unzipping... android-36/build.prop
+[============================           ] 72% Unzipping... android-36/core-for-s
+[============================           ] 72% Unzipping... android-36/data/NOTIC
+[============================           ] 72% Unzipping... android-36/data/activ
+[============================           ] 72% Unzipping... android-36/data/annot
+[============================           ] 72% Unzipping... android-36/data/api-v
+[============================           ] 72% Unzipping... android-36/data/broad
+[============================           ] 72% Unzipping... android-36/data/categ
+[============================           ] 72% Unzipping... android-36/data/featu
+[============================           ] 72% Unzipping... android-36/data/res/a
+[============================           ] 72% Unzipping... android-36/data/res/c
+[============================           ] 72% Unzipping... android-36/data/res/d
+[=============================          ] 73% Unzipping... android-36/data/res/d
+[=============================          ] 74% Unzipping... android-36/data/res/d
+[=============================          ] 75% Unzipping... android-36/data/res/d
+[=============================          ] 75% Unzipping... android-36/data/res/i
+[=============================          ] 75% Unzipping... android-36/data/res/l
+[==============================         ] 75% Unzipping... android-36/data/res/l
+[==============================         ] 75% Unzipping... android-36/data/res/m
+[==============================         ] 75% Unzipping... android-36/data/res/r
+[==============================         ] 75% Unzipping... android-36/data/res/t
+[==============================         ] 75% Unzipping... android-36/data/res/v
+[==============================         ] 76% Unzipping... android-36/data/res/v
+[==============================         ] 77% Unzipping... android-36/data/res/v
+[==============================         ] 77% Unzipping... android-36/data/res/x
+[==============================         ] 77% Unzipping... android-36/data/servi
+[==============================         ] 77% Unzipping... android-36/data/widge
+[==============================         ] 77% Unzipping... android-36/framework.
+[==============================         ] 77% Unzipping... android-36/optional/a
+[==============================         ] 77% Unzipping... android-36/optional/l
+[==============================         ] 77% Unzipping... android-36/optional/o
+[==============================         ] 77% Unzipping... android-36/optional/w
+[==============================         ] 77% Unzipping... android-36/sdk.proper
+[==============================         ] 77% Unzipping... android-36/skins/HVGA
+[==============================         ] 77% Unzipping... android-36/skins/NOTI
+[==============================         ] 77% Unzipping... android-36/skins/QVGA
+[==============================         ] 77% Unzipping... android-36/skins/WQVG
+[==============================         ] 77% Unzipping... android-36/skins/WSVG
+[==============================         ] 77% Unzipping... android-36/skins/WVGA
+[==============================         ] 77% Unzipping... android-36/skins/WXGA
+[==============================         ] 77% Unzipping... android-36/source.pro
+[==============================         ] 77% Unzipping... android-36/templates/
+[==============================         ] 77% Unzipping... android-36/uiautomato
+[==============================         ] 78% Unzipping... android-36/uiautomato
+[=======================================] 100% Unzipping... android-36/uiautomat
+
+
+SERVER2_CHECK name=sdkmanager_temp_cleanup result=PASS expected="directory removed or absent" observed="removed temporary directory"
+Picked up JAVA_TOOL_OPTIONS: -Dorg.gradle.native=false
+
+Welcome to Gradle 9.3.1!
+
+Here are the highlights of this release:
+ - Test reporting improvements
+ - Error and warning improvements
+ - Build authoring improvements
+
+For more details see https://docs.gradle.org/9.3.1/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :app
+WARNING: The option setting 'android.usesSdkInManifest.disallowed=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.sdk.defaultTargetSdkToCompileSdkIfUnset=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.enableAppCompileTimeRClass=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.builtInKotlin=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.newDsl=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.r8.optimizedResourceShrinking=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.defaults.buildfeatures.resvalues=true' is deprecated.
+The current default is 'false'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The option setting 'android.nonFinalResIds=false' is deprecated.
+The current default is 'true'.
+It will be removed in version 10.0 of the Android Gradle plugin.
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
+[=========                              ] 25%                                   
+WARNING: platform-tools package is not installed.
+
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:dataBindingMergeDependencyArtifactsDebug
+> Task :app:generateDebugResValues
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:mergeDebugResources
+> Task :app:generateDebugBuildConfig
+> Task :app:parseDebugLocalResources
+> Task :app:checkDebugAarMetadata
+> Task :app:dataBindingGenBaseClassesDebug
+> Task :app:mapDebugSourceSetPaths
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:compileDebugNavigationResources
+> Task :app:extractDeepLinksDebug
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+error: string too large to encode using UTF-8 written instead as 'STRING_TOO_LARGE'.
+error: string too large to encode using UTF-8 written instead as 'STRING_TOO_LARGE'.
+
+> Task :app:processDebugResources
+> Task :app:compileDebugKotlin
+
+> Task :app:compileDebugJavaWithJavac
+Picked up JAVA_TOOL_OPTIONS: -Dorg.gradle.native=false
+
+Picked up JAVA_TOOL_OPTIONS: -Dorg.gradle.native=false
+
+Picked up JAVA_TOOL_OPTIONS: -Dorg.gradle.native=false
+
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: /opt/project/app/src/main/java/com/jeannius/lightnovelreader/SaverLoaderUtils.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:processDebugJavaRes
+> Task :app:compileDebugUnitTestKotlin
+
+> Task :app:compileDebugUnitTestJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :app:processDebugUnitTestJavaRes
+
+> Task :app:server2PrefetchDebugUnitTestInputs
+SERVER2_PREFETCH_RUNTIME_ARTIFACTS=163
+
+[Incubating] Problems report is available at: file:///opt/project/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 2m 11s
+29 actionable tasks: 29 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.3.1/userguide/configuration_cache_enabling.html
+SERVER2_CHECK name=sdkmanager_temp_cleanup result=PASS expected="directory removed or absent" observed="absent"
+SERVER2_CHECK name=post_prefetch_sdk_package_manifests result=PASS expected=["build-tools;36.0.0", "platforms;android-36"] observed={"installed": ["build-tools;36.0.0", "platforms;android-36"], "malformed": []}
+SERVER2_CHECK name=post_prefetch_sdk_package_roots result=PASS expected=["build-tools", "cmdline-tools", "platforms"] observed=["build-tools", "cmdline-tools", "platforms"]
+SERVER2_CHECK name=post_prefetch_sdk_package_versions result=PASS expected={"build-tools": ["36.0.0"], "cmdline-tools": ["22.0"], "platforms": ["android-36"]} observed={"build-tools": ["36.0.0"], "cmdline-tools": ["22.0"], "platforms": ["android-36"]}
+SERVER2_CHECK name=post_prefetch_sdk_license_set result=PASS expected={"accepted_hashes": ["24333f8a63b6825ea9c5514f83c2829b004d1fee"], "entries": ["android-sdk-license"], "regular_files": ["android-sdk-license"]} observed={"accepted_hashes": ["24333f8a63b6825ea9c5514f83c2829b004d1fee"], "entries": ["android-sdk-license"], "regular_files": ["android-sdk-license"]}
+SERVER2_CHECK name=aapt2_artifact result=PASS expected="exactly one AGP 9.1.0 Linux AAPT2 jar" observed={"count": 1, "paths": ["caches/modules-2/files-2.1/com.android.tools.build/aapt2/9.1.0-14792394/d462fcfbc3386124d52e8cdffee6bee2f39b816e/aapt2-9.1.0-14792394-linux.jar"]}
+SERVER2_CHECK name=aapt2_export result=PASS expected="executable at /opt/gradle-tools/aapt2" observed="file extracted and mode set to 0755"
+SERVER2_CHECK name=aapt2_version result=PASS expected="exit code 0 and non-empty version output" observed={"exit_code": 0, "version_output": "Android Asset Packaging Tool (aapt) 2.20-14792394"}
+SERVER2_CHECK name=dependency_cache_prepare result=PASS expected="copy modules-2, remove lock/gc files, make tree read-only" observed="copied, transient lock files removed, write bits cleared"
+SERVER2_CHECK name=post_prefetch_cache_layout result=PASS expected="root contains modules-2/files-2.1; tree is read-only and has no symlinks" observed={"files_2_1_exists": true, "root_entries": ["modules-2"], "symlink_count": 0, "symlink_samples": [], "writable_count": 0, "writable_samples": []}
+SERVER2_PROBE_IMAGE_READY sdk=android-36 build-tools=36.0.0 cmdline-tools=22.0 gradle=9.3.1
+ ---> Removed intermediate container 100ea4b93bdb
+ ---> 0558a22afce3
+Step 8/9 : LABEL org.homelab.server2-docker-runner.commit=8398cf9e3f6f3e38ec5f2b6f622cc4e707254976
+ ---> Running in 7b89c54e3a20
+ ---> Removed intermediate container 7b89c54e3a20
+ ---> f637ddb75554
+Step 9/9 : LABEL org.homelab.server2-docker-runner.run_id=e9eef8d9-bf01-44db-8307-746bccbae287
+ ---> Running in 3cc9adbff54a
+ ---> Removed intermediate container 3cc9adbff54a
+ ---> 986d05d052d9
+Successfully built 986d05d052d9
+Successfully tagged server2-docker-runner:e9eef8d9-bf01-44db-8307-746bccbae287

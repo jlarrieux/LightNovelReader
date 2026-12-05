@@ -1,0 +1,45 @@
+## Deliverables
+
+- `Dockerfile` pin the Python and JDK image manifests by digest and build the test image without executing tests.
+- `.dockerignore` exclude local-only files and generated state from the Docker build context.
+- `.server2-docker-runner.json` declare the supported runner fields and the server2 test entry command.
+- `scripts/server2_image_bootstrap.py` verify downloaded inputs, install the exact SDK packages and license, and prefetch dependencies without tests.
+- `scripts/server2-prefetch.init.gradle` resolve only the unit-test prerequisite graph and runtime artifacts, rejecting any test task.
+- `scripts/server2_test_entry.py` run the full offline unit-test task and record /tmp use inside the runner container.
+- `scripts/server2_result_gate.py` reject missing, malformed, skipped-only, or below-floor Gradle result data.
+- `tests/test_server2_result_gate.py` exercise the result gate's missing-results, skipped-only, and executed-test cases.
+- `gradle/wrapper/gradle-wrapper.properties` pin the existing Gradle distribution with its SHA-256 checksum.
+- `scripts/server2-verification-metadata.xml` hold strict route-scoped SHA-256 verification metadata for Maven artifacts.
+- `server2-test-exclusions.json` declare the empty test-exclusion inventory for acceptance.
+- `README.md` (checklist: readme) describe the server2 test route, its limits, verification behavior, and exit condition.
+
+## Tasks
+
+### 1. Build a pinned image and prepare offline dependencies
+
+- [x] Add the repository Dockerfile and image bootstrap using the digest-pinned Python and JDK images, the command-line tools archive SHA-256, exact SDK package paths, the wrapper distribution checksum, and strict Gradle dependency verification. Accept only `android-sdk-license` token `24333f8a63b6825ea9c5514f83c2829b004d1fee`; fail if the pinned packages require another license. State which inputs remain unpinned and why.
+- [x] Add the Gradle prefetch init script and runner declaration. Prefetch the `:app:testDebugUnitTest` prerequisite graph and runtime dependencies without executing a test task; reject a graph containing any Gradle `Test` task. Keep verification metadata at `scripts/server2-verification-metadata.xml`, copy and byte-check it at Gradle's default path only inside the image, and require `--dependency-verification=strict` for prefetch and test execution.
+- [x] Keep the image free of Docker `VOLUME` declarations and local credentials. Do not require or copy `local.properties`; keep the image-build download/prefetch path distinct from test execution.
+
+### 2. Run the suite in the constrained test container
+
+- [x] Add the entry script and result gate. Copy the committed project and writable Gradle state to `/tmp`, use image-root executables and native libraries where required by the runner's `noexec` mount, and run only the complete `:app:testDebugUnitTest` task offline with the strict verification manifest.
+- [x] Fail unless parseable Gradle XML reports at least 235 non-skipped executed test cases, and ensure additions to the reviewed test inventory require raising that floor in the same change. Fail on a non-empty `server2-test-exclusions.json`; do not skip or weaken tests to reach the floor.
+- [x] Add a deterministic result-gate negative control proving that missing results and skipped-only results fail while a valid executed-test result at its floor passes.
+- [x] Record `/tmp` capacity, initial use, peak use, final use, and remaining space from inside the test container. Keep the runner's network-disabled container, read-only root, 1 GiB `noexec` `/tmp`, and other fixed controls intact; no test may reach `http://10.0.100.1:8880` or any database. Docker build must not execute tests.
+
+### 3. Document the route and its ordinary-build effects
+
+- [x] Add `README.md` guidance for the route, its resource and network limits, all checked pins and the explicitly unpinned SDK repository metadata/package payloads, accepted license ID, and the Janus retirement condition `6b1320f35729529b263b0ba7`.
+- [x] Explain that route verification metadata is outside Gradle's default lookup path, so ordinary laptop builds and Android Studio sync do not load it; document the disposable-checkout refresh procedure and review of generated artifact identities and SHA-256 values. State that headless checks cannot prove Android Studio sync.
+- [x] Document how the 235-test floor is chosen from the reviewed suite and raised when tests are added, and explain that the route is temporary until Janus runs the suite and removes it.
+
+### 4. Verify the implementation within laptop limits
+
+- [x] Run the result-gate negative control and permitted focused checks. Verify ordinary Gradle dependency resolution with empty Gradle user homes and no default-path `gradle/verification-metadata.xml`; include `:app:assembleDebug`, `:app:assembleRelease`, `:app:assembleDebugAndroidTest`, and the guarded prefetch task without executing tests.
+- [x] Do not run the full unit-test suite, `test`, `check`, or `build` on the laptop without a test selection. Do not build or run the Docker image on the laptop, access server2, boot an emulator, or change app behavior, dependencies, toolchains, the shared runner, or unrelated untracked paths.
+- [x] Commit only this change's reviewed deliverable paths on `main`, after reviewing the exact staged path list. Leave pre-existing unrelated untracked paths untouched.
+
+## Release (Overlord-only)
+
+- [ ] Overlord-run: from a clean checkout of the committed candidate, perform one real server2 run through the existing `scripts/server2_docker_runner.py`; require outcome `passed`, the whole `:app:testDebugUnitTest` suite including tests at or after `46e10fc`, at least 235 executed non-skipped tests, and an empty exclusion list. Record the run result and fresh server2 filesystem, Docker-root, and container `/tmp` measurements. If a test fails for an application defect or the route exceeds the runner's limits, preserve the evidence and stop for authority direction; do not change application behavior, omit tests, or alter runner controls.

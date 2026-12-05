@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "dockerfile": "Dockerfile",
+  "context": ".",
+  "test_argv": [
+    "python3",
+    "scripts/server2_test_entry.py"
+  ],
+  "shm_size_mib": 64
+}
