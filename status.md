@@ -15,7 +15,7 @@
 | Works? | Play uses cached or pre-rendered audio and says "not ready yet" otherwise, without submitting text; 30-second skips work (API 35 emulator, 2026-12-04). Prefetch and the offline queue still submit (T006b). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip or T006a has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002 and T006a done 2026-12-04; T005 and T006b are next. The full unit suite now runs on server2. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-04: 235 of 235 executed, none excluded, commit 3726b3e (only docs changed since). Never run full suites on the laptop. Instrumented suite not run. Route: `README.md`, temporary until `6b1357eec6eaa4e3d43c2039`. |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-04: 235 of 235 executed, none excluded, commit 3726b3e (only docs changed since). Never run full suites on the laptop. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`, blocked by decision `6b13791fa7a7123e602a23ca`). Route: `README.md`, temporary until `6b1357eec6eaa4e3d43c2039`. |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
