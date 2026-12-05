@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-04 (chg_lightnovelreader_003: unit-test class-initialization repair; tests, next tasks and findings refreshed)
-**Anchor:** main @ 46e10fc
+**Last updated:** 2026-12-04 (chg_lightnovelreader_004: temporary server2 test route; tests, next tasks and findings refreshed)
+**Anchor:** main @ a8fc11c
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -14,8 +14,8 @@
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
 | Works? | Play uses cached or pre-rendered audio and says "not ready yet" otherwise, without submitting text; 30-second skips work (API 35 emulator, 2026-12-04). Prefetch and the offline queue still submit (T006b). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip or T006a has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
-| Current stage | MVP path: T002 and T006a done 2026-12-04; T005 and T006b are next. |
-| Tests | 2026-12-04 at 46e10fc: the three focused classes repaired or covering skips pass 23/23. Full unit suite NOT run on this commit; its last run (95f626a sources) had 17 failures of 235. Confirmation waits for server2 admission `6b11c27f64d3a4881ad02352`. Instrumented suite not run. History: `history-log.md`. |
+| Current stage | MVP path: T002 and T006a done 2026-12-04; T005 and T006b are next. The full unit suite now runs on server2. |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-04: 235 of 235 executed, none excluded, commit 3726b3e (only docs changed since). Never run full suites on the laptop. Instrumented suite not run. Route: `README.md`, temporary until `6b1357eec6eaa4e3d43c2039`. |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,11 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Temporary server2 test route (`chg_lightnovelreader_004`, Akasha `6b11c27f64d3a4881ad02352`,
+archived as `openspec/changes/archive/2026-12-05-server2-docker-test-route/`): pinned
+images and downloads, strict route-only dependency checksums, a 235-test floor, and a passing
+full suite on server2 (run `d4a0eeaf-ef3a-44a8-b944-ad4d0ca2f0c4`). Before it:
 
 Unit-test repair (`chg_lightnovelreader_003`, 46e10fc): `TtsPlaybackService` loads in JVM tests again; skip controls rechecked on the API 35 emulator.
 
@@ -43,18 +48,17 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Run this repo's tests on server2 through the Docker runner (temporary route, full Talaria) `6b11c27f64d3a4881ad02352` | unblocked |
-| 2 | T006b prefetch and offline queue never submit `6b123b41e4eab86c17c9a540` | unblocked |
-| 3 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
-| 4 | T005 Royal Road novel URL `6b0e4fecd9d3a639dc33205b` | unblocked |
-| 5 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | unblocked (server validator T001a `6b1224c982579c0b8b0226c7` is done, read 2026-12-04) |
+| 1 | T006b prefetch and offline queue never submit `6b123b41e4eab86c17c9a540` | unblocked |
+| 2 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
+| 3 | T005 Royal Road novel URL `6b0e4fecd9d3a639dc33205b` | unblocked |
+| 4 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | unblocked (server validator T001a `6b1224c982579c0b8b0226c7` is done, read 2026-12-04) |
 | last | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by T005, T006b, T001b, `6b12a8b8106fd0856c0f83fb` |
 
 ## Findings and risks
 
-1. The full unit suite has not been run since the 17-failure repair, and
-   full runs are not allowed on the laptop; server2 cannot run them yet
-   (`6b11c27f64d3a4881ad02352`).
+1. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
+   (peak 836,272,128 bytes, 2026-12-04); a larger suite could exceed it. Dependency
+   checksums are verified only in the server2 route, not in laptop or Android Studio builds.
 2. After airplane mode is switched off the offline queue stayed disconnected
    until the reader was re-created, so Play said "not ready yet" for a rendered
    chapter (emulator, 2 of 2; `6b12cab6917c474d85ebc922`).
@@ -72,8 +76,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
    `openspec/changes/archive/2026-04-14-bulk-reading-list-sync/`,
    `openspec/specs/bulk-reading-list-sync/`.
 
-Closed since last revision: the static `SessionCommand` initialization that
-broke 17 unit tests (`6b12d6c6917c474d85ebc929`).
+Closed since last revision: the full suite has now run and passed on server2
+(`6b11c27f64d3a4881ad02352`), confirming the 17-failure repair.
 
 ## How to update this document
 

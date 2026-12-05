@@ -183,7 +183,7 @@ bytes used, and retained 237,469,696 bytes on its 1 GiB capacity. The runner's
 minimum. The separate retained `disk-samples.txt` series bottoms out at
 25,562,009,600 bytes; both readings stayed above the 10 GiB abort floor.
 Cleanup completed and the image ID set was unchanged. See the
-[acceptance evidence](openspec/changes/server2-docker-test-route/evidence/server2-acceptance-run-3/summary.md)
+[acceptance evidence](openspec/changes/archive/2026-12-05-server2-docker-test-route/evidence/server2-acceptance-run-3/summary.md)
 for the measured details and source records.
 
 The checked inputs are:
@@ -284,5 +284,6 @@ in the same change; never lower it or use exclusions to pass. The root
 `server2-test-exclusions.json` is empty, and the result-gate negative control
 is `python3 tests/test_server2_result_gate.py`.
 
-This route retires when Janus task `6b1320f35729529b263b0ba7` has Janus run the
+This route retires when Janus task `6b1357eec6eaa4e3d43c2039` (which supersedes
+`6b1320f35729529b263b0ba7`) has Janus run the
 suite and removes the temporary Docker route.

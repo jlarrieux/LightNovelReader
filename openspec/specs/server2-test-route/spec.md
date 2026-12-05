@@ -1,7 +1,7 @@
 # server2-test-route Specification
 
 ## Purpose
-TBD - created by archiving change server2-docker-test-route. Update Purpose after archive.
+Run the committed local unit-test suite on server2 through the shared Docker runner, as a temporary route until Janus runs it. Retirement is tracked as Janus task `6b1357eec6eaa4e3d43c2039`, which supersedes the id `6b1320f35729529b263b0ba7` named in the retirement scenario below.
 ## Requirements
 ### Requirement: Temporary server2 route runs the complete local unit-test suite
 The repository SHALL provide a temporary route that invokes the existing shared server2 Docker runner to run the complete `:app:testDebugUnitTest` task from a clean committed checkout. The route declaration SHALL use only the runner's supported declaration fields and SHALL NOT change the shared runner, run instrumented tests, or use an emulator. Acceptance requires one real server2 run of the committed candidate to finish with outcome `passed`.
