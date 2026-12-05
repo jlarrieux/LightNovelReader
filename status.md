@@ -61,7 +61,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
 ## Findings and risks
 
 1. Cold or full APK builds have no place to run until server2 can return an APK
-   (`6b139334bc828771990b8429`): after a Gradle, Android plugin or Kotlin version upgrade, or
+   (design done; app step `6b142eca8a9434ae7fac7784`): after a Gradle, Android plugin or Kotlin version upgrade, or
    in a fresh clone or worktree, no new APK can be built.
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,272,128 bytes, 2026-12-04); a larger suite could exceed it. Dependency
