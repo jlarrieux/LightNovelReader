@@ -44,11 +44,10 @@ that skill disagree about deployment, this file wins.
   `.server2-docker-runner.json` route. Never run the full suite on this laptop.
   If server2 refuses the run or is unavailable, there is no laptop fallback and
   no exception to request (workspace `AGENTS.md`, Jean, 2026-12-04).
-- Only incremental APK builds run on this laptop. A cold or full build that
-  needs to produce an APK waits for the server2 build design; neither cold nor
-  full builds run on this laptop (Jean, 2026-12-05; Akasha task
-  `6b139334bc828771990b8429`, “Warm builds only”). The current server2 route
-  does not return an APK.
+- The only APK build allowed on this laptop is an incremental APK build in a
+  warm checkout. Jean chose “Warm builds only” on 2026-12-05; Akasha task
+  `6b139334bc828771990b8429` tracks the server2 build design for cold/full APK
+  builds. The current server2 route does not return an APK.
 - Quick incremental builds, installing a warm-built APK on a phone or emulator,
   and manual checks stay on the laptop. Focused unit tests for named classes
   (`--tests`) in a warm checkout also stay on the laptop.
@@ -63,19 +62,26 @@ that skill disagree about deployment, this file wins.
 
 Use these observable definitions before invoking Gradle:
 
-- A **warm checkout** has, in this same checkout, a successful APK build in
-  `app/build/outputs/apk/` and an existing non-empty Gradle user cache at
-  `$GRADLE_USER_HOME` (or `~/.gradle` when unset). A **cold checkout** is one
-  missing either observable condition. Do not start a laptop Gradle build or
-  focused test from a cold checkout.
-- An **incremental APK build** requests an APK-producing task without `clean`,
-  `build`, or `check`, and the checkout is warm. This is the only build that
+- A **warm checkout** has a successful APK build for the requested variant in
+  this checkout, an existing non-empty Gradle user cache at `$GRADLE_USER_HOME`
+  (or `~/.gradle` when unset), and no cold condition below. A **cold checkout**
+  lacks any of these observable conditions: that prior same-variant APK build;
+  a non-empty Gradle user cache; or an unchanged Gradle wrapper, Android Gradle
+  Plugin, and Kotlin version since that build. Treat `clean`, `--rerun-tasks`,
+  and `--no-build-cache` as cold-build requests. Do not start a laptop Gradle
+  build or focused test from a cold checkout.
+- An **incremental APK build** requests an APK-producing Gradle task for one
+  variant, without `clean`, `build`, `check`, `--rerun-tasks`, or
+  `--no-build-cache`, and the checkout is warm. This is the only APK build that
   may run on the laptop.
-- A **cold build** is any build from a cold checkout. A **full build** requests
-  `build` or `check`, or includes `clean`, regardless of checkout state. Cold
-  and full builds do not run on the laptop because Gradle `build` and `check`
-  tasks run unit-test tasks and therefore run the full suite. If a cold or full
-  build must produce an APK, wait for the server2 build design.
+- A **cold build** is any build from a cold checkout or with one of the cold
+  build flags above. A **full build** requests `build`, `check`, `assemble`, or
+  `bundle` without narrowing to a single variant, regardless of checkout
+  state. Cold and full builds do not run on the laptop. Gradle `test`, `check`,
+  and `build` tasks run unit-test tasks; `:app:testDebugUnitTest` without
+  `--tests` runs the full app unit suite. Such full-suite runs use server2 as
+  stated above. If a cold or full build must produce an APK, wait for the
+  server2 build design; server2 currently has no APK-producing route.
 
 ### Run the full suite on server2
 
@@ -88,6 +94,11 @@ checkout and uses the shared runner at
 Its read-only runbook is
 `/home/jeannius/programming/misc/homelab-scripts-shared/docs/runbooks/server2-docker-runner.md`.
 
+Review and trust the source before running it against the shared Docker daemon:
+Dockerfile code runs with network access on the production host, and daemon
+access is root-equivalent. The runbook documents build egress and the Docker
+trust boundary.
+
 Before running, require `git status --porcelain --untracked-files=all` to be
 empty, including untracked files; select the full commit ID; use a non-empty
 regular `known_hosts` file whose server2 host key has been verified out of
@@ -96,24 +107,37 @@ band; and choose a new output directory that does not already exist. Set
 printing them or writing them to files. The runner enforces these checks and
 does not use `sudo`.
 
-From the clean checkout, set `COMMIT` to its full commit ID, `KNOWN_HOSTS` to
-the verified file, and `OUT` to a new output directory. Ensure the two
-credentials are already set in the environment, then run:
+Create the separate checkout from the repository and detach it from its origin;
+keep the evidence directory outside the checkout and on storage that survives
+reboot. Set `SOURCE_REPO` to this repository's path, `CHECKOUT` to a new path,
+`COMMIT` to the full commit ID, `KNOWN_HOSTS` to the verified file, and `OUT`
+to a new persistent directory outside the checkout. Ensure the two credentials
+are already set in the environment, then run:
 
 ```sh
+git clone --no-hardlinks "$SOURCE_REPO" "$CHECKOUT"
+git -C "$CHECKOUT" remote remove origin
+git -C "$CHECKOUT" checkout --detach "$COMMIT"
+cd "$CHECKOUT"
 python3 /home/jeannius/programming/misc/homelab-scripts-shared/scripts/server2_docker_runner.py plan --repo "$PWD" --commit "$COMMIT"
 python3 /home/jeannius/programming/misc/homelab-scripts-shared/scripts/server2_docker_runner.py run --repo "$PWD" --commit "$COMMIT" --known-hosts "$KNOWN_HOSTS" --output-dir "$OUT"
 ```
 
 `plan` is local-only and does not need credentials. `run` prints its run UUID
 before remote execution. Record that UUID immediately. Exit `0` is a pass only
-when `result.json` says `outcome: "passed"`, the full test count is at least
-the 235-test committed floor with zero exclusions, and result evidence says
-build, test, inspection, and cleanup all passed. Record the commit, run ID,
-outcome, executed and reported test counts, exclusions, `/tmp` peak bytes, and
-cleanup state. Keep `result.json`, `build.log`, `test.log`, and any other
-run-specific evidence together under the output directory; the runner bounds
-the returned result and logs.
+when `result.json` has `outcome: "passed"`, `build.state: "succeeded"`,
+`test.state: "passed"`, `test.exit_code: 0`, `cleanup.state: "complete"`, and
+`disk.floor_crossed: false`. Confirm `result.json`'s `test.inspection` contains
+the normalized configuration readback, and the passing
+`SERVER2_RESULT_GATE` line in `test.log`; record its
+`executed_non_skipped`, `reported_total`, and `minimum_executed` values, plus
+the excluded-test count (zero) from `server2-test-exclusions.json`. Record the
+`/tmp` peak from the
+`SERVER2_TMP_MEASUREMENTS` line's `tmp_peak_used_bytes` in `test.log`. Keep the
+commit, run ID, outcome, counts, exclusions, `/tmp` peak, and cleanup state
+with `result.json`, `build.log`, `test.log`, and all other run-specific
+evidence under the output directory. The runner bounds returned results and
+logs; the committed result gate defines the minimum test count.
 
 For any non-zero exit, do not report a pass. Exit `1` means the image build or
 declared test failed; `2` means admission was refused; `3` means evidence is
