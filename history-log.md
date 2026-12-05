@@ -4,8 +4,13 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-05 chg_lightnovelreader_005: where builds and tests run
+
+Commit `f350b99`. Akasha `6b139331bc828771990b8428` (left open: a later change must still use server2 for its full unit suite). Added `AGENTS.md` section "Tests and builds: server2" and a README pointer. Jean chose "Warm builds only" for APK builds and, for emulator and instrumented tests ("on server2 (technically all servers in the future)"), allowed short targeted checks on the laptop until server2 has a route (feasibility `6b143c07af1b3a3275aeb0f7`). The documented commands were run once: run `df31b0be-a6e5-497a-af02-23eabde79e93` on `fb61087` passed, 235 of 235, `/tmp` peak 836,272,128 bytes, cleanup complete; the first attempt was refused `runner_busy`. Evidence: `~/.talaria/overlord-runs/lnr-server2-default-20261205/doc-run-2/` (laptop only).
 
 ## 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 

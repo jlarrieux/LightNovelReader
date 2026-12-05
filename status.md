@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-04 (chg_lightnovelreader_004: temporary server2 test route; tests, next tasks and findings refreshed)
-**Anchor:** main @ a8fc11c
+**Last updated:** 2026-12-05 (chg_lightnovelreader_005: where builds and tests run; emulator ruling)
+**Anchor:** main @ f350b99
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -14,8 +14,8 @@
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
 | Works? | Play uses cached or pre-rendered audio and says "not ready yet" otherwise, without submitting text; 30-second skips work (API 35 emulator, 2026-12-04). Prefetch and the offline queue still submit (T006b). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip or T006a has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
-| Current stage | MVP path: T002 and T006a done 2026-12-04; T005 and T006b are next. The full unit suite now runs on server2. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-04: 235 of 235 executed, none excluded, commit 3726b3e (only docs changed since). Never run full suites on the laptop. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`, blocked by decision `6b13791fa7a7123e602a23ca`). Route: `README.md`, temporary until `6b1357eec6eaa4e3d43c2039`. |
+| Current stage | MVP path: T002 and T006a done 2026-12-04; T005 and T006b are next. The full unit suite runs on server2; the rule for where builds and tests run is in `AGENTS.md`. |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-05: 235 of 235 executed, none excluded, commit fb61087 (only `AGENTS.md` and docs changed since). Never run full suites on the laptop. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`, blocked by `6b13791fa7a7123e602a23ca` and `6b143c07af1b3a3275aeb0f7`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,10 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Rule for where builds and tests run (`chg_lightnovelreader_005`, f350b99, text approved by Jean):
+full unit suite on server2; on the laptop only warm incremental APK builds, named tests in a
+warm checkout and, until server2 has a route, targeted emulator checks. Before it:
 
 Temporary server2 test route (`chg_lightnovelreader_004`, Akasha `6b11c27f64d3a4881ad02352`,
 archived as `openspec/changes/archive/2026-12-05-server2-docker-test-route/`): pinned
@@ -56,22 +60,25 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 ## Findings and risks
 
-1. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
+1. Cold or full APK builds have no place to run until server2 can return an APK
+   (`6b139334bc828771990b8429`): after a Gradle, Android plugin or Kotlin version upgrade, or
+   in a fresh clone or worktree, no new APK can be built.
+2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,272,128 bytes, 2026-12-04); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
-2. After airplane mode is switched off the offline queue stayed disconnected
+3. After airplane mode is switched off the offline queue stayed disconnected
    until the reader was re-created, so Play said "not ready yet" for a rendered
    chapter (emulator, 2 of 2; `6b12cab6917c474d85ebc922`).
-3. When Android purges the app cache, `cache/tts_audio` is not recreated and
+4. When Android purges the app cache, `cache/tts_audio` is not recreated and
    downloads fail (seen on a nearly full emulator; `6b125be15eedd0536cf955df`).
-4. Unverified: playback appears not to survive leaving the reader, and a
+5. Unverified: playback appears not to survive leaving the reader, and a
    re-created reader showed `0:00 / --:--` while paused
    (`6b125be45eedd0536cf955e0`).
-5. Three canonical specs fail `openspec validate --strict`
+6. Three canonical specs fail `openspec validate --strict`
    (`chapter-prefetch`, `compose-foundation`, `instrumented-testing`), and
    `exoplayer-playback` describes auto-advance the code does not do
    (`6b125be85eedd0536cf955e1`).
-6. Untracked in the working tree: `openspec/changes/remove-ondemand-fallback/`
+7. Untracked in the working tree: `openspec/changes/remove-ondemand-fallback/`
    (stale: its play path is delivered, with different messages),
    `openspec/changes/archive/2026-04-14-bulk-reading-list-sync/`,
    `openspec/specs/bulk-reading-list-sync/`.
