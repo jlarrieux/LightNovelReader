@@ -3,93 +3,12 @@
 ## Purpose
 Defines requirements for the HTTP client module that communicates with the self-hosted TTS async job API, including job submission, status polling, audio download, cancellation, health checking, URL validation, threading, and UI safety.
 ## Requirements
-### Requirement: Submit TTS job
-The system SHALL submit chapter text to the TTS backend via POST /api/tts/jobs with the chapter text, voice identifier, and idempotency key. The idempotency key SHALL be computed as `sha256(normalizeUrl(chapterUrl) + "|" + sha256(text) + "|" + voice)`. URL normalization SHALL lowercase the host, strip trailing slashes, and sort query parameters. The request body SHALL be gzip-compressed with Content-Encoding: gzip header. The raw text size SHALL be checked against a 500 KB pre-compression limit before submission.
-
-#### Scenario: Successful job submission
-- **WHEN** an explicit job-producing caller submits a chapter with text under 500 KB
-- **THEN** system POSTs to /api/tts/jobs with gzip-compressed body, idempotency key, and voice parameter, and receives a 201 response with job_id and status "queued"
-
-#### Scenario: Job reuse via idempotency
-- **WHEN** system submits a job with an idempotency key matching an existing server-side job
-- **THEN** server returns 200 with the existing job's details, and system reuses that job_id for polling
-
-#### Scenario: Chapter text exceeds 500 KB
-- **WHEN** raw chapter text exceeds 500 KB pre-compression
-- **THEN** system rejects the submission locally without making a network call and displays "Chapter too long for server TTS — use Voice Aloud Reader"
-
-#### Scenario: Server overloaded (503)
-- **WHEN** POST /api/tts/jobs returns 503
-- **THEN** system treats as terminal failure and suggests Voice Aloud Reader fallback
-
-#### Scenario: Payload too large (413)
-- **WHEN** POST /api/tts/jobs returns 413
-- **THEN** system treats as terminal failure and displays size error to user
-
-### Requirement: Poll job status with exponential backoff
-The system SHALL poll GET /api/tts/jobs/{id}/status with exponential backoff starting at 2 seconds, doubling each cycle, capped at 30 seconds. Polling SHALL continue until a terminal status is received or the 10-minute hard timeout expires. The /status endpoint is the authoritative source of job state.
-
-#### Scenario: Job completes successfully
-- **WHEN** /status returns status "completed"
-- **THEN** system stops polling and proceeds to download audio
-
-#### Scenario: Job fails
-- **WHEN** /status returns status "failed" with error message
-- **THEN** system stops polling, displays the error, and suggests Voice Aloud Reader fallback
-
-#### Scenario: Hard timeout
-- **WHEN** 10 minutes elapse from first poll without reaching a terminal status
-- **THEN** system marks the job as timed out, stops polling, and suggests Voice Aloud Reader fallback
-
-#### Scenario: Transient 5xx from /status
-- **WHEN** /status returns 502, 503, or 504
-- **THEN** system treats as retriable and continues polling with backoff; terminal after 5 consecutive such failures
-
-#### Scenario: Rate limited (429) from /status
-- **WHEN** /status returns 429
-- **THEN** system honors Retry-After header if present, otherwise doubles current backoff delay
-
-#### Scenario: Job not found (404) from /status
-- **WHEN** /status returns 404
-- **THEN** system treats as terminal (job gone/expired), stops polling, and suggests fallback
-
-#### Scenario: Unknown status value
-- **WHEN** /status returns 200 with a status value not in {queued, processing, completed, failed, canceled}
-- **THEN** system treats as terminal failure, displays "Unexpected server response", and suggests Voice Aloud Reader fallback
-
-### Requirement: Download completed audio
-The system SHALL download audio from GET /api/tts/jobs/{id}/audio only after /status reports "completed". Audio SHALL be saved to the app's internal cache directory as `{idempotency_key}.opus`. The Content-Length header SHALL be used for progress tracking.
-
-#### Scenario: Successful download
-- **WHEN** /audio returns 200 with audio/opus stream
-- **THEN** system streams audio to `getCacheDir()/tts_audio/{idempotency_key}.opus` and returns the file path
-
-#### Scenario: Audio 404 after completed status (race condition)
-- **WHEN** /status reports "completed" but /audio returns 404
-- **THEN** system retries download up to 3 times with 2-second delay between attempts; if still 404, falls back to re-checking /status for authoritative state
-
-#### Scenario: Audio expired (410)
-- **WHEN** /audio returns 410
-- **THEN** system treats as terminal, suggests re-submit or Voice Aloud Reader fallback
-
-#### Scenario: Download routes through cache manager
-- **WHEN** audio download completes successfully (file written to `.tmp`)
-- **THEN** `AudioCacheManager.storeAudio(idempotencyKey, tmpFile)` is called instead of direct file rename; cache manager handles rename, metadata update, and eviction
-
-#### Scenario: storeAudio rename failure during download
-- **WHEN** `AudioCacheManager.storeAudio()` throws IOException (rename failed)
-- **THEN** exception propagates through the existing download error path; tmpFile is cleaned up by the caller; future completes exceptionally with TtsJobException
-
 ### Requirement: Cancel in-flight jobs
-The system SHALL cancel in-flight jobs when the user navigates away or switches chapters. Cancellation SHALL send DELETE /api/tts/jobs/{id} to stop server-side synthesis, interrupt the polling thread, and delete any partially downloaded audio file.
-
-#### Scenario: User navigates away during polling
-- **WHEN** user leaves the reader screen while a TTS job is polling
-- **THEN** system cancels the CompletableFuture, sends DELETE to server with 3s timeout, and cleans up partial files
+The system SHALL replay DELETE requests already persisted in `tts_pending_cancels.txt` by earlier app versions. A pre-rendered lookup SHALL be canceled locally and SHALL NOT issue DELETE /api/tts/jobs/{id}.
 
 #### Scenario: DELETE fails on cancel
-- **WHEN** DELETE request fails or times out during cancellation
-- **THEN** system persists the job_id to tts_pending_cancels.txt with timestamp and attempt count for reconciliation on next launch
+- **WHEN** a previously persisted cancellation is replayed and its DELETE request fails or times out
+- **THEN** the system persists the job_id to tts_pending_cancels.txt with timestamp and attempt count for reconciliation on next launch
 
 #### Scenario: Pending cancel reconciliation on startup
 - **WHEN** TtsJobClient initializes and tts_pending_cancels.txt contains entries
@@ -100,7 +19,7 @@ The system SHALL expose a `checkHealth()` method that checks server availability
 
 #### Scenario: Server healthy with s1-mini available
 - **WHEN** /health returns 200 with s1_mini: "available"
-- **THEN** explicit job-producing callers may submit jobs through the existing submission API
+- **THEN** health is reported to callers and no job submission is issued
 
 #### Scenario: Server healthy but s1-mini unavailable
 - **WHEN** /health returns 200 with s1_mini: "unavailable"
@@ -137,11 +56,11 @@ TtsJobClient SHALL expose startOfflineQueue(Context) and shutdownOfflineQueue() 
 - **THEN** active futures are cancelled but the offline queue continues monitoring connectivity
 
 ### Requirement: Queue instance access
-TtsJobClient SHALL expose getOfflineQueue() returning the TtsOfflineQueue instance (created eagerly in constructor, never null). This is the access path for ReaderFragment to call addStateListener(), removeStateListener(), getState(), getQueuedCount().
+TtsJobClient SHALL expose getOfflineQueue() returning the TtsOfflineQueue instance (created eagerly in constructor, never null). This is the access path for ReaderFragment to call addStateListener(), removeStateListener(), and getState(), and to read connectivity state.
 
 #### Scenario: Fragment accesses queue UI APIs
 - **WHEN** ReaderFragment needs to register a state listener
-- **THEN** it calls TtsJobClient.getInstance(context).getOfflineQueue().addStateListener(listener)
+- **THEN** it calls TtsJobClient.getInstance(context).getOfflineQueue().addStateListener(listener) and reads state or connectivity from that instance
 
 ### Requirement: Shared OkHttpClient
 TtsJobClient SHALL obtain its OkHttpClient instance from a shared factory method extracted from URLHandler. TTS requests SHALL override per-request timeouts where needed (downloads may require longer read timeout).
@@ -151,11 +70,11 @@ TtsJobClient SHALL obtain its OkHttpClient instance from a shared factory method
 - **THEN** requests use the same OkHttpClient and connection pool as URLHandler
 
 ### Requirement: Thread isolation
-TtsJobClient SHALL use a 2-thread ScheduledExecutorService for network polling and a separate single-thread ExecutorService for file I/O. Network polling SHALL NOT be blocked by disk writes.
+TtsJobClient SHALL use its scheduled executor for health and legacy cancellation work and a separate single-thread I/O executor for pre-rendered lookup and cache writes.
 
-#### Scenario: Download does not block polling
-- **WHEN** audio download is streaming to disk while another poll cycle is due
-- **THEN** poll executes on the poll executor without waiting for download I/O to complete
+#### Scenario: Lookup does not block scheduled work
+- **WHEN** a pre-rendered audio response is being written to cache
+- **THEN** scheduled health or legacy cancellation work is not blocked by that cache write
 
 ### Requirement: UI thread safety
 All CompletableFuture callbacks that mutate UI state SHALL use `.thenAcceptAsync(callback, ContextCompat.getMainExecutor(context))` to guarantee main-thread execution.
@@ -168,7 +87,7 @@ All CompletableFuture callbacks that mutate UI state SHALL use `.thenAcceptAsync
 
 The TtsJobClient.fetchPrerenderedAudio(text, chapterUrl) method SHALL issue exactly one pre-rendered audio lookup when the offline-queue connectivity state returned by TtsOfflineQueue.getConnectivityState() is CONNECTED.
 
-If connectivity is not CONNECTED, fetchPrerenderedAudio SHALL complete with TtsNotReadyException without a lookup or offline-queue write. A Play miss SHALL NOT call submitJob(text, chapterUrl), poll a job, or enqueue chapter text. Local-cache probing via AudioCacheManager.has(...) remains the responsibility of upstream callers (e.g. ReaderFragment); fetchPrerenderedAudio SHALL NOT introduce a new cache check.
+If connectivity is not CONNECTED, fetchPrerenderedAudio SHALL complete with TtsNotReadyException without a lookup or offline-queue write. A Play miss SHALL NOT issue POST /api/tts/jobs, poll a job, or enqueue chapter text. Local-cache probing via AudioCacheManager.has(...) remains the responsibility of upstream callers (e.g. ReaderFragment); fetchPrerenderedAudio SHALL NOT introduce a new cache check.
 
 The lookup URL SHALL be `serverConfig.getBaseUrl() + "/api/tts/prerendered-audio?chapter_url=" + URLEncoder.encode(chapterUrl, StandardCharsets.UTF_8)`. The `chapterUrl` value SHALL be passed through to `URLEncoder.encode` without trimming, lowercasing, normalization, or any other transformation — byte-equivalence with the render-daemon's stored `rendered_audio.chapter_url` key is the hit condition. The `android.net.Uri.encode` helper SHALL NOT be used for this parameter (it literal-encodes `+` in a way the backend does not expect).
 
@@ -197,7 +116,7 @@ The lookup SHALL use the shared `URLHandler.getClient()` OkHttp client with its 
 
 The pre-rendered lookup SHALL terminate in exactly one of five mutually-exclusive outcomes. Each outcome SHALL dispatch as specified below. No additional outcome, bucket, or "else" branch SHALL exist — the enumeration is exhaustive over the `(HTTP status, body shape, exception type)` response space.
 
-**Outcome 1 — `HIT`:** HTTP 200 AND `Content-Type` header is non-null AND its lowercase value starts with `audio/ogg` AND `response.body()` is non-null AND the streamed body writes ≥ 1 byte to the tmp file. Action: stream the body to `new File(cacheDir, idempotencyKey + ".opus.tmp")` in 8192-byte chunks; on success call `audioCacheManager.storeAudio(idempotencyKey, outFile)`; complete `CompletableFuture<File>` with the resulting stored file. The client SHALL NOT call `submitJob(text, chapterUrl)` on `HIT`. No `activeJobIds` entry, no `pollUntilTerminal`, no cancel call.
+**Outcome 1 — `HIT`:** HTTP 200 AND `Content-Type` header is non-null AND its lowercase value starts with `audio/ogg` AND `response.body()` is non-null AND the streamed body writes ≥ 1 byte to the tmp file. Action: create a unique temporary file in `cacheDir` for this lookup (never the shared `{idempotencyKey}.opus.tmp` path), stream the body in 8192-byte chunks, and call `audioCacheManager.storeAudio(idempotencyKey, outFile)` on success. The lookup owns and deletes only its temporary file after the stream closes. Complete `CompletableFuture<File>` with the resulting stored file. A `HIT` SHALL NOT create a TTS job. The lookup SHALL NOT add job-tracking state, poll a job, or send a job cancellation request.
 
 **404 body classification is checked in this exact order** (first matching branch wins; outcomes are mutually exclusive):
 1. If the body contains the substring `"audio_file_missing"` → `MISS_FILE_MISSING` (Outcome 3).
@@ -232,7 +151,7 @@ This two-rule split (connectivity subtypes → `OFFLINE`; all other IOException 
 #### Scenario: HIT — 200 with audio/ogg body streams to cache; no on-demand submission
 
 - **WHEN** `GET /api/tts/prerendered-audio?chapter_url=...` returns HTTP 200 with `Content-Type: audio/ogg` and a non-empty body
-- **THEN** the client streams the body to `{cacheDir}/{idempotencyKey}.opus.tmp`, calls `audioCacheManager.storeAudio(idempotencyKey, tmpFile)`, completes the `CompletableFuture<File>` with the stored file, and makes NO `POST /api/tts/jobs` request
+- **THEN** the client streams the body to a unique lookup-owned temporary file, calls `audioCacheManager.storeAudio(idempotencyKey, tmpFile)`, completes the `CompletableFuture<File>` with the stored file, and makes NO `POST /api/tts/jobs` request
 
 #### Scenario: HIT — Content-Type with charset suffix is tolerated
 
@@ -309,59 +228,61 @@ This two-rule split (connectivity subtypes → `OFFLINE`; all other IOException 
 If the caller cancels the CompletableFuture returned by fetchPrerenderedAudio(text, chapterUrl) while a pre-rendered lookup is in flight, the lookup SHALL honor cancellation and SHALL NOT submit a job, poll, enqueue chapter text, or retry. In flight covers the path from the connectivity check through the final cache store or miss classification.
 
 Concretely:
-- At every loop iteration of the tmp-file copy loop (per 8192-byte chunk), the lookup SHALL check `future.isCancelled()`. On cancellation: delete the tmp file, close the response body, and return without completing the future (it's already cancelled) and without calling `submitJob`.
-- After the copy loop reaches EOF and its streams close, and immediately before cache storage, the lookup SHALL check cancellation. If cancelled, it SHALL delete the tmp file and return without calling `audioCacheManager.storeAudio(...)`.
-- The cache-store and successful future-completion boundary SHALL be serialized with cancellation. If `cancel()` succeeds before that boundary, no cache entry SHALL be written. If cache storage and future completion win first, a later `cancel()` SHALL return false because the future is complete. If storage succeeds but future completion does not, the client SHALL remove the stored entry through a cache-consistent `AudioCacheManager` operation before returning, so neither a temporary nor a stored file is left by a cancelled lookup.
-- After receiving the HTTP response but before classifying it (e.g. while reading the body for 404 substring match), the lookup SHALL check `future.isCancelled()` before spending further I/O. On cancellation: close the response body and return without calling `submitJob`.
+- At every loop iteration of the tmp-file copy loop (per 8192-byte chunk), the lookup SHALL check `future.isCancelled()`. On cancellation: delete its unique tmp file, close the response body, and return without completing the future (it's already cancelled) or making any job request.
+- After the copy loop reaches EOF and its streams close, and immediately before cache storage, the lookup SHALL check cancellation. If cancellation is observed at this check, it SHALL delete its unique tmp file and return without calling `audioCacheManager.storeAudio(...)`.
+- Cache storage and successful future completion are separate operations.
+- If cancellation is observed at the pre-store check, no cache entry SHALL be written.
+- If storage succeeds but future completion does not because cancellation wins, the future SHALL remain cancelled and the client SHALL call `AudioCacheManager.removeAudioIfCurrent(key, revision)` with the stored revision. Removal SHALL delete the stored file and matching metadata/accounting only if that exact revision remains current; otherwise the newer same-key entry SHALL remain untouched.
+- If successful future completion wins first, a later `cancel()` SHALL return false because the future is complete.
+- After receiving the HTTP response but before classifying it (e.g. while reading the body for 404 substring match), the lookup SHALL check `future.isCancelled()` before spending further I/O. On cancellation: close the response body and return without making a job request.
 - If cancellation is detected AFTER the lookup has classified a MISS_* but BEFORE its not-ready completion, the future SHALL remain cancelled and the client SHALL NOT submit, poll, enqueue, or retry.
-- Cancellation during an OFFLINE outcome SHALL leave the future cancelled; the pre-render-only path has no offline-queue completion handler.
+- Cancellation during an OFFLINE outcome SHALL leave the future cancelled; the pre-render-only path has no offline-queue completion handler. `cancelAll()` SHALL cancel tracked lookup futures without sweeping temporary files owned by other lookups or legacy in-flight reconciliation.
 
 This requirement ensures a cancelled Play lookup cannot start synthesis, write a queued chapter, or present stale audio after playback has moved on. A cancelled Play lookup remains cancelled and delivers no completion value or error to ReaderFragment. The lookup does not transfer cancellation to an explicit job producer or offline-queue callback.
 
 #### Scenario: Cancellation during body stream aborts lookup
 
 - **WHEN** `fetchPrerenderedAudio(...)` is called, the lookup's tmp-file copy loop has copied 2 chunks, and the caller cancels the returned future
-- **THEN** on the next loop iteration the client observes `future.isCancelled() == true`, deletes the tmp file, closes the response body, and returns — no `submitJob` call is issued
+- **THEN** on the next loop iteration the client observes `future.isCancelled() == true`, deletes its unique tmp file, closes the response body, and returns — no job request is issued
 
 #### Scenario: Cancellation after MISS classification remains final
 
 - **WHEN** the lookup has classified the response as MISS_NO_DOCUMENT and the caller cancels before the not-ready future completes
 - **THEN** the client observes cancellation, leaves the future cancelled, and performs no job submission, polling, enqueue, or retry
 
-#### Scenario: Cancellation after copy and before cache commit
+#### Scenario: Cancellation observed before cache storage
 
-- **WHEN** the response body copy reaches EOF and the caller cancels before the cache-store boundary
-- **THEN** cancellation wins before cache commit, the tmp file is deleted, no cache entry is written, and the future remains cancelled
+- **WHEN** the response body copy reaches EOF and the caller cancels before the final pre-store cancellation check
+- **THEN** the lookup observes cancellation at that check, deletes the tmp file, writes no cache entry, and leaves the future cancelled
 
 #### Scenario: Cancellation after cache storage but before future completion
 
 - **WHEN** cache storage succeeds but the caller cancels before the future completion boundary
-- **THEN** the cancellation remains final and the client removes the stored file and matching metadata/accounting through `AudioCacheManager.removeAudio()`
+- **THEN** the future remains cancelled and the client calls `AudioCacheManager.removeAudioIfCurrent(key, revision)`; the stored file and matching metadata/accounting are removed only if that revision is still current, so a newer same-key entry is preserved
 
 #### Scenario: Cache commit completes before cancellation
 
 - **WHEN** cache storage and successful future completion finish before the caller cancels
 - **THEN** the future completes with the stored file and the later cancellation does not cancel it
 
-### Requirement: Pre-rendered lookup preserves on-demand path invariants
+#### Scenario: Cancelled same-key lookup cannot remove newer audio
 
-The pre-rendered lookup SHALL NOT modify the observable contract of the on-demand `submitJob → pollUntilTerminal → downloadAudio` chain or the offline-queue enqueue path. Specifically:
-- The pre-rendered Play lookup SHALL use the idempotency key computed by its caller for cache storage; explicit job producers SHALL continue to pass their existing key through submitJob.
-- TtsJobException SHALL continue to surface from explicit job, polling, download, and cache-store failures; TtsNotReadyException SHALL represent only Play offline and pre-render lookup outcomes.
-- `activeJobIds` SHALL only track jobs for which a `POST /api/tts/jobs` has actually been issued; a pre-rendered HIT SHALL NOT add to `activeJobIds`.
-- Cancellation (`cancelActiveJobs()`) SHALL continue to cancel only entries in `activeJobIds`; a pre-rendered HIT in flight SHALL be cancellable via `CompletableFuture.cancel(true)` on the returned future but SHALL NOT call `DELETE /api/tts/jobs/{id}`.
+- **WHEN** lookup A stores audio for a key but is cancelled before its future completes, then lookup B stores and returns audio for the same key before A's cleanup runs
+- **THEN** A's revision-conditional cleanup leaves B's audio bytes and metadata intact, and B's returned file remains available for playback
 
-#### Scenario: Cancellation of a HIT-in-flight does not hit /api/tts/jobs DELETE
+#### Scenario: cancelAll preserves another operation's temporary file
 
-- **WHEN** `fetchPrerenderedAudio(...)` is called, the pre-rendered lookup is mid-stream (body being read), and the caller cancels the returned future
-- **THEN** the tmp file is deleted and NO `DELETE /api/tts/jobs/{id}` request is issued (the lookup never entered `activeJobIds`)
+- **WHEN** `cancelAll()` runs while a temporary file is owned by a different lookup or legacy in-flight reconciliation
+- **THEN** it cancels only its tracked futures and leaves the other operation's temporary file untouched
 
-#### Scenario: activeJobIds excludes pre-rendered hits
+### Requirement: No TTS job submission path
+The Android app SHALL have no code path that sends `POST /api/tts/jobs`, and `TtsJobClient` SHALL expose no method that creates a TTS job. New audio may be downloaded only through the existing pre-rendered-audio lookup. Status and audio reads for jobs submitted by earlier app versions remain owned by `TtsOfflineQueue` reconciliation and SHALL never create a replacement job.
 
-- **WHEN** `fetchPrerenderedAudio(...)` completes via a pre-rendered `HIT`
-- **THEN** `activeJobIds` is empty immediately before and immediately after the call for that chapter (no transient entry)
+#### Scenario: Prefetch requests existing audio
+- **WHEN** `ChapterPrefetcher` has fetched next-chapter text and the cache misses
+- **THEN** it uses the pre-rendered-audio lookup and makes no job POST, status poll, queue write, or retry
 
-#### Scenario: Explicit job API remains available to prefetch
-- **WHEN** ChapterPrefetcher invokes the explicit submit, poll, and download APIs
-- **THEN** those operations remain independent of the pre-render-only Play lookup
+#### Scenario: No rendered audio is available
+- **WHEN** the pre-rendered lookup misses, is offline, or fails
+- **THEN** the client returns the existing not-ready result without submitting or polling a job
 

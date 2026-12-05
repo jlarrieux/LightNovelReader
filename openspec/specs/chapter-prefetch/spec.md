@@ -2,15 +2,13 @@
 
 ## Purpose
 Defines requirements for background N+1 chapter TTS prefetching — content fetch, cache-aware skip, TTS submission with offline routing, generation-scoped cancellation, and WiFi-only preference.
-
 ## Requirements
-
 ### Requirement: Two-step prefetch pipeline
-The system SHALL fetch N+1 chapter content via `URLHandler.handleURL(nextLink, freeNovelSynonyms, blockedStringsSet)`, then submit a TTS job via the individual `submitJob()` → `pollUntilTerminal()` → `downloadAudio()` chain. Pipeline only runs when `nextLink` is non-empty.
+The system SHALL fetch N+1 chapter content via `URLHandler.handleURL(nextLink, freeNovelSynonyms, blockedStringsSet)`, then use the existing-audio lookup after a cache miss; it SHALL never create or poll a TTS job. Pipeline only runs when `nextLink` is non-empty.
 
 #### Scenario: Successful prefetch
 - **WHEN** user loads chapter N and nextLink is non-empty and server is available
-- **THEN** system fetches N+1 content in background, computes idempotency key, checks cache, submits TTS job, polls to completion, downloads audio to cache
+- **THEN** system fetches N+1 content in background, checks cache, looks up already-rendered audio, and downloads it to cache when present
 
 #### Scenario: nextLink empty (end of available chapters)
 - **WHEN** nextLink is empty or null after chapter load
@@ -20,38 +18,27 @@ The system SHALL fetch N+1 chapter content via `URLHandler.handleURL(nextLink, f
 - **WHEN** URLHandler.handleURL() throws (network error, parse error)
 - **THEN** prefetch silently fails (log warning, no TTS submission, no user impact)
 
+#### Scenario: Prefetch audio is not rendered
+- **WHEN** the cache misses and the existing-audio lookup reports a miss
+- **THEN** prefetch ends without a queue write, job submission, status polling, retry, or user-facing change to the current chapter
+
 ### Requirement: Cache-aware skip
-After fetching content, the system SHALL compute `buildIdempotencyKey(nextLink, text, "s1-mini")` and check `AudioCacheManager.has(key)`. If cached, skip TTS submission entirely.
+After fetching content, the system SHALL compute `buildIdempotencyKey(nextLink, text, TtsJobClient.VOICE)` and check `AudioCacheManager.has(key)`. If cached, the pipeline SHALL skip the existing-audio lookup.
 
 #### Scenario: Next chapter already cached
 - **WHEN** prefetch fetches content and cache check returns true
-- **THEN** pipeline returns without submitting TTS job
-
-### Requirement: Offline routing parity
-If connectivity state is not CONNECTED, the system SHALL enqueue to the offline queue instead of calling `submitJob()`. If `submitJob()` throws a connection-level exception (SocketException, UnknownHostException, SocketTimeoutException), the system SHALL enqueue to the offline queue and call `notifySubmitFailed()`. Non-connection errors (4xx/5xx) silently fail without enqueue.
-
-#### Scenario: Prefetch while offline
-- **WHEN** connectivity state is not CONNECTED at submit time
-- **THEN** system enqueues to offline queue and returns (no poll/download). Does NOT call notifySubmitFailed() (connectivity state is already non-CONNECTED, no state transition needed)
-
-#### Scenario: Connection error during submit
-- **WHEN** connectivity was CONNECTED but submitJob throws SocketException
-- **THEN** system enqueues to offline queue via `offlineQueue.enqueue(nextLink, text, "s1-mini", key)`, calls `offlineQueue.notifySubmitFailed()` to transition connectivity state to PROBING, and returns. No UI notification — the offline queue handles drain on reconnect silently
+- **THEN** pipeline returns without a lookup, queue write, or TTS job request
 
 ### Requirement: Generation-scoped cancellation
-Each `prefetch()` call increments a generation counter and captures the value. Pipeline checks `generation.get() != gen` between every step. `cancelPrefetch()` increments generation, cancels the executor future via `cancel(true)`, and calls `cancelJob(activeJobId)` for server cleanup. Job ID is stored under `synchronized(this)` with generation guard after submit — if generation changed, the just-submitted job is immediately cancelled.
+Each `prefetch()` call increments a generation counter and captures the value. Pipeline checks `generation.get() != gen` between every step. `cancelPrefetch()` SHALL invalidate the generation, cancel the executor future and any active lookup future, and SHALL NOT request server-side job cancellation. The pipeline SHALL track and cancel only its active lookup future; it SHALL NOT create a server job ID.
 
 #### Scenario: Cancel on new chapter load
 - **WHEN** user navigates to next chapter while prefetch is running
-- **THEN** previous prefetch is cancelled (generation invalidated, server job DELETEd if submitted)
+- **THEN** previous prefetch is cancelled, its lookup future is cancelled, and it cannot update the new generation's result
 
-#### Scenario: Stale pipeline cannot set job ID
-- **WHEN** generation changes between submitJob return and jobId store
-- **THEN** the just-submitted job is immediately cancelled via cancelJob() and pipeline returns
-
-#### Scenario: Generation check during polling
-- **WHEN** generation changes while pollUntilTerminal() is blocking
-- **THEN** the executor future is cancelled via cancel(true), interrupting the poll. On InterruptedException/CancellationException, pipeline catches and returns
+#### Scenario: Generation changes during lookup
+- **WHEN** generation changes while the existing-audio lookup is in progress
+- **THEN** the lookup is cancelled, its owned partial file is cleaned up, and prefetch returns without storing stale audio or sending a server job request
 
 ### Requirement: WiFi-only preference
 The system SHALL check `tts_prefetch_wifi_only` boolean in `tts_config` SharedPreferences (default `false`). If true and not on WiFi (checked via ConnectivityManager), prefetch is skipped.
@@ -69,27 +56,16 @@ The system SHALL check `tts_prefetch_wifi_only` boolean in `tts_config` SharedPr
 - **THEN** check uses `ConnectivityManager.getActiveNetwork()` + `getNetworkCapabilities()` + `hasTransport(NetworkCapabilities.TRANSPORT_WIFI)`
 
 ### Requirement: Non-fatal error handling
-All prefetch errors are non-fatal — they never affect the user's current reading experience. Errors are logged but not surfaced to the UI.
+All prefetch errors are non-fatal — they never affect the user's current reading experience. Errors are logged but not surfaced to the UI. A lookup miss or failure SHALL NOT enqueue chapter text or trigger synthesis.
 
-#### Scenario: Poll timeout
-- **WHEN** pollUntilTerminal() times out (10 min hard timeout)
-- **THEN** prefetch silently fails (log warning, no retry)
-
-#### Scenario: Download fails
-- **WHEN** downloadAudio() fails (network error, I/O error)
-- **THEN** prefetch silently fails (log warning, no retry, audio not cached — user generates on demand)
-
-#### Scenario: Cancellation during download
-- **WHEN** generation changes while downloadAudio() is streaming
-- **THEN** executor future cancel(true) interrupts the download stream. Partial .tmp file is cleaned up by downloadAudio() error handling. Pipeline catches exception and returns
-
-#### Scenario: Job fails on server
-- **WHEN** pollUntilTerminal() returns FAILED status
-- **THEN** prefetch silently fails (log warning, no retry)
+#### Scenario: Existing-audio lookup fails
+- **WHEN** the lookup is offline, returns a miss, or fails with a network or I/O error
+- **THEN** prefetch ends without a queue write, job submission, status polling, retry, or user-facing error
 
 ### Requirement: Fragment-scoped lifecycle
-ChapterPrefetcher is created in `onViewCreated()` and shut down in `onDestroyView()`. Shutdown calls `cancelPrefetch()` then `prefetchExecutor.shutdownNow()`.
+`ChapterPrefetcher` SHALL be created in `onViewCreated()` and shut down in `onDestroyView()`. Shutdown SHALL call `cancelPrefetch()` then `prefetchExecutor.shutdownNow()`.
 
 #### Scenario: Fragment destroyed during prefetch
 - **WHEN** onDestroyView() is called while prefetch pipeline is running
 - **THEN** prefetch is cancelled and executor is shut down
+

@@ -4,7 +4,7 @@
 Defines requirements for the reader fragment user experience, including TTS launch behavior, content loading interactions, and state management during reading sessions.
 ## Requirements
 ### Requirement: TTS launch is user-triggered only
-The TTS flow SHALL only be initiated when the user explicitly taps the Speak button. Content loading from library navigation or chapter changes MUST NOT automatically launch TTS. When the user taps Speak, the system SHALL first check `TtsProviderManager.getSelectedProvider()`. If Voice Aloud Reader is selected, the existing external-app launch runs unchanged. If S1-mini is selected, the system SHALL check `AudioCacheManager.has(key)` using a key computed via `TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)`. If cached, play immediately via ExoPlayer. If not cached, the system SHALL perform only the pre-rendered-audio lookup. A pre-rendered hit is downloaded and cached, and playback starts when that Play request's own future completes. `TtsOfflineQueue.StateListener` READY notifications continue to report independently queued work; they do not trigger playback for a pre-rendered Play hit. When audio is not cached and connectivity is unavailable, the lookup returns any miss reason, or the lookup fails with a connectivity error, the system SHALL show the plain message "not ready yet" promptly. This Play request SHALL NOT show a progress spinner, submit POST /api/tts/jobs, poll a job, enqueue chapter text, or retry automatically. Queue states produced independently by ChapterPrefetcher or entries already stored remain governed by the existing queue listener behavior.
+The TTS flow SHALL only be initiated when the user explicitly taps the Speak button. Content loading from library navigation or chapter changes MUST NOT automatically launch TTS. When the user taps Speak, the system SHALL first check `TtsProviderManager.getSelectedProvider()`. If Voice Aloud Reader is selected, the existing external-app launch runs unchanged. If S1-mini is selected, the system SHALL check `AudioCacheManager.has(key)` using a key computed via `TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)`. If cached, play immediately via ExoPlayer. If not cached, the system SHALL perform only the pre-rendered-audio lookup. A pre-rendered hit is downloaded and cached, and playback starts when that Play request's own future completes. `TtsOfflineQueue.StateListener` may report cached audio or legacy in-flight work, but does not trigger playback for a pre-rendered Play hit. When audio is not cached and connectivity is unavailable, the lookup returns any miss reason, or the lookup fails with a connectivity error, the system SHALL show the plain message "not ready yet" promptly. This Play request SHALL NOT show a progress spinner, submit POST /api/tts/jobs, poll a job, enqueue chapter text, or retry automatically. After upgrade, legacy queued entries are retired and prefetch produces no queue status.
 
 #### Scenario: User opens novel from library
 - **WHEN** the user taps a novel in the library and content loads
@@ -42,6 +42,10 @@ The TTS flow SHALL only be initiated when the user explicitly taps the Speak but
 - **WHEN** no content is loaded and the user taps Speak
 - **THEN** content is loaded first, then the TTS provider selection flow is initiated after loading completes
 
+#### Scenario: Prefetch does not change current chapter display
+- **WHEN** the reader prefetches an existing render for the next chapter
+- **THEN** the current chapter's text and Play result remain unchanged, and prefetch does not show a queue or generation message
+
 ### Requirement: launchTtsAfterLoad flag controls TTS in load callback
 A `boolean launchTtsAfterLoad` field SHALL control whether the content-load callback triggers the TTS provider selection flow. Only the Speak button sets this flag to `true`. The flag MUST be reset to `false` after TTS flow initiation or on load failure.
 
@@ -56,9 +60,9 @@ A `boolean launchTtsAfterLoad` field SHALL control whether the content-load call
 ### Requirement: ReaderFragment cleanup on destroy
 ReaderFragment SHALL clean up in `onDestroyView()` in this order: (1) `prefetcher.shutdown()`, (2) unregister `PlaybackStateListener`, (3) `unbindService()`, (4) `removeStateListener()`, (5) `cancelAll()`, (6) `shutdownOfflineQueue()`. If PLAYING/PAUSED, the foreground notification keeps the service alive.
 
-#### Scenario: Fragment destroyed while TTS job is polling
-- **WHEN** ReaderFragment is destroyed while a TTS job is actively polling
-- **THEN** all active CompletableFutures are canceled, DELETE is sent to server for in-flight jobs, and partial downloads are cleaned up
+#### Scenario: Fragment destroyed during pre-rendered lookup
+- **WHEN** the fragment is destroyed while prefetch or Play is performing a pre-rendered lookup
+- **THEN** tracked futures are canceled, owned partial files are cleaned up, cached audio is not deleted, and no job submission or job DELETE is sent
 
 ### Requirement: Speak flow bypasses checkHealth
 After S1-mini is selected, ReaderFragment SHALL check the local audio cache and call `fetchPrerenderedAudio()` only on a cache miss. It SHALL NOT call `checkHealth()` first. The pre-render-only client path uses the cached connectivity state and performs the lookup directly when connected. `checkHealth()` remains available for other callers but is no longer in the speak flow path.
@@ -87,18 +91,18 @@ The Play completion handler SHALL recognize TtsNotReadyException and show the pl
 - **THEN** the completion handler shows neither a not-ready message nor a provider-fallback prompt
 
 ### Requirement: TTS status driven by StateListener
-ReaderFragment SHALL register a TtsOfflineQueue.StateListener via client.getOfflineQueue().addStateListener() and also call getState(currentChapterUrl) for the active chapter. The listener receives (chapterUrl, TtsUiState) pairs and updates the UI. Listener SHALL be removed in onDestroyView() before shutdownOfflineQueue().
+ReaderFragment SHALL register a TtsOfflineQueue.StateListener via client.getOfflineQueue().addStateListener() and also call getState(currentChapterUrl) for the active chapter. The listener SHALL report cached-audio and pre-upgrade in-flight states only; after startup cleanup it SHALL NOT report QUEUED or SUBMITTING for retired entries. Listener SHALL be removed in onDestroyView() before shutdownOfflineQueue().
 
-#### Scenario: Queued chapter shows status
-- **WHEN** a chapter is in the offline queue
-- **THEN** UI displays QUEUED state for that chapter
+#### Scenario: Legacy in-flight chapter shows generating status
+- **WHEN** a pre-upgrade job remains in the in-flight file and is still processing
+- **THEN** the UI may display its `GENERATING` state until reconciliation reaches a terminal result
 
 #### Scenario: Listener removed before shutdown
 - **WHEN** onDestroyView() is called
 - **THEN** removeStateListener() is called first, then shutdownOfflineQueue(), preventing callbacks during teardown
 
 ### Requirement: Offline queue lifecycle in fragment
-onViewCreated() SHALL call startOfflineQueue(context). onDestroyView() teardown follows the canonical order defined in "ReaderFragment cleanup on destroy" above: (1) prefetcher.shutdown(), (2) unregister PlaybackStateListener, (3) unbindService(), (4) removeStateListener(), (5) cancelAll(), (6) shutdownOfflineQueue().
+onViewCreated() SHALL call startOfflineQueue(context) to retire legacy outgoing queue entries, recover pre-upgrade in-flight records, and begin connectivity monitoring. onDestroyView() teardown follows the canonical order defined in "ReaderFragment cleanup on destroy" above: (1) prefetcher.shutdown(), (2) unregister PlaybackStateListener, (3) unbindService(), (4) removeStateListener(), (5) cancelAll(), (6) shutdownOfflineQueue().
 
 #### Scenario: Prefetcher created in onViewCreated
 - **WHEN** onViewCreated() runs
@@ -112,9 +116,9 @@ onViewCreated() SHALL call startOfflineQueue(context). onDestroyView() teardown 
 - **WHEN** onDestroyView() is called
 - **THEN** `prefetcher.shutdown()` is called first (before removeStateListener/cancelAll/shutdownOfflineQueue)
 
-#### Scenario: Queue starts with fragment
-- **WHEN** ReaderFragment view is created
-- **THEN** startOfflineQueue(context) is called to begin connectivity monitoring and crash recovery
+#### Scenario: Connectivity monitoring starts with fragment
+- **WHEN** the ReaderFragment view is created
+- **THEN** startup retires old outgoing entries before connectivity monitoring and begins legacy in-flight reconciliation
 
 ### Requirement: Service binding in onViewCreated
 ReaderFragment SHALL call `bindService(intent, connection, BIND_AUTO_CREATE)` in `onViewCreated()`. The `ServiceConnection` callback registers a `PlaybackStateListener` and queries current state for UI restoration.
@@ -135,9 +139,13 @@ During active playback, the existing Next/Previous buttons SHALL stop playback b
 - **THEN** playback stops AND reader content navigates to previous chapter
 
 ### Requirement: buildIdempotencyKey promoted to public static
-`TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)` SHALL be `public static`. This is the single canonical key derivation source. Only ReaderFragment calls this method to check `AudioCacheManager.has(key)` before deciding play-vs-generate.
+`TtsJobClient.buildIdempotencyKey(chapterUrl, text, voice)` SHALL be `public static`. This is the single canonical key derivation source. ReaderFragment and ChapterPrefetcher SHALL both use this method to check the cache before playback or prefetch.
 
 #### Scenario: Fragment computes cache key for Speak button
 - **WHEN** user taps Speak and S1-mini is selected
 - **THEN** fragment calls `TtsJobClient.buildIdempotencyKey(url, text, voice)` to derive cache key before checking `AudioCacheManager.has(key)`
+
+#### Scenario: Prefetch computes cache key for next chapter
+- **WHEN** ChapterPrefetcher has fetched next-chapter content
+- **THEN** it calls `TtsJobClient.buildIdempotencyKey(nextLink, text, TtsJobClient.VOICE)` before checking `AudioCacheManager.has(key)`
 

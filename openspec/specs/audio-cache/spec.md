@@ -2,9 +2,7 @@
 
 ## Purpose
 Defines requirements for the LRU disk cache manager for TTS audio files — size tracking, metadata persistence, eviction policy, storage pressure response, and orphan file handling.
-
 ## Requirements
-
 ### Requirement: Cache storage with metadata tracking
 The system SHALL track cached audio files via a metadata file (`tts_cache_meta.json`) in the cache directory. Each entry stores the idempotency key, file size in bytes (`long`), and last-access time (epoch millis, `long`). The metadata file is written atomically (write to `.tmp`, fsync, rename). All metadata reads and writes are synchronized via a single lock object.
 
@@ -120,3 +118,15 @@ The cache key (idempotency key) is a 64-character lowercase hex SHA-256 digest p
 #### Scenario: Playback service calls touchAccess on play
 - **WHEN** `TtsPlaybackService.play(url, key)` is called and the file exists
 - **THEN** `touchAccess(key)` is called before ExoPlayer loads the file
+
+### Requirement: Revision-conditional removal
+Each successful `storeAudio(key, tmpFile)` SHALL make an opaque revision token for the stored cache entry available to its caller. The current revision for each key SHALL be maintained with cache metadata under the metadata lock. A replacement store, removal, or eviction SHALL invalidate the previous revision for that key. `removeAudioIfCurrent(key, revision)` SHALL remove the audio file and matching metadata/accounting only when the supplied revision is still current; a stale revision SHALL leave the current file and metadata unchanged.
+
+#### Scenario: Stale lookup cleanup preserves newer same-key audio
+- **WHEN** lookup A stores audio for a key, lookup B replaces it with a newer store for the same key, and A calls `removeAudioIfCurrent(key, revisionA)` during cancellation cleanup
+- **THEN** A's stale revision does not remove B's file, metadata, or accounting
+
+#### Scenario: Current revision removes its cache entry
+- **WHEN** `removeAudioIfCurrent(key, revision)` is called with the current revision
+- **THEN** the matching audio file and metadata/accounting are removed as one cache mutation
+
