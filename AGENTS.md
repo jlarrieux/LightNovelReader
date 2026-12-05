@@ -63,7 +63,9 @@ that skill disagree about deployment, this file wins.
 Use these observable definitions before invoking Gradle:
 
 - A **warm checkout** has a successful APK build for the requested variant in
-  this checkout, an existing non-empty Gradle user cache at `$GRADLE_USER_HOME`
+  this checkout, visible under that variant's folder in
+  `app/build/outputs/apk/`, an existing non-empty Gradle user cache at
+  `$GRADLE_USER_HOME`
   (or `~/.gradle` when unset), and no cold condition below. A **cold checkout**
   lacks any of these observable conditions: that prior same-variant APK build;
   a non-empty Gradle user cache; or an unchanged Gradle wrapper, Android Gradle
@@ -137,11 +139,15 @@ the excluded-test count (zero) from `server2-test-exclusions.json`. Record the
 commit, run ID, outcome, counts, exclusions, `/tmp` peak, and cleanup state
 with `result.json`, `build.log`, `test.log`, and all other run-specific
 evidence under the output directory. The runner bounds returned results and
-logs; the committed result gate defines the minimum test count.
+logs; `scripts/server2_result_gate.py` defines the minimum test count.
 
 For any non-zero exit, do not report a pass. Exit `1` means the image build or
 declared test failed; `2` means admission was refused; `3` means evidence is
-incomplete or cleanup is pending. For exit `4` or a lost response, use the
+incomplete or cleanup is pending. If exit `2` reports `runner_busy`, another
+run holds the per-user lock: do not touch that run and never use `status` or
+`cleanup` for a run that is not yours. Wait, then retry with a new output
+directory. A UUID printed by a refused `runner_busy` run is not evidence that
+your run started. For exit `4` or a lost response, use the
 printed UUID with `status` and a different new output directory; never start
 a duplicate run:
 
