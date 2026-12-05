@@ -58,35 +58,30 @@
 
 ### Proposal: full-suite status
 
-- **Sealed artifact:** `Proposal` — `proposal.md`, `## Why`.
-- **Incorrect statement:** “The suite has not been run in full for changes at or after commit `46e10fc`.” This described the state before Implementation acceptance and is now stale.
-- **Corrected statement:** Overlord acceptance run 3 passed the complete `:app:testDebugUnitTest` task on candidate `3726b3e7b109e2e7ff01eb4c5bb24b1113733d83`; all 235 tests executed non-skipped and exclusions were empty.
-- **Evidence:** `evidence/server2-acceptance-run-3/result.json` and `evidence/server2-acceptance-run-3/summary.md`; run `d4a0eeaf-ef3a-44a8-b944-ad4d0ca2f0c4`.
+- Sealed artifact: `Proposal` — `proposal.md`, `## Why`.
+  Incorrect statement: “The suite has not been run in full for changes at or after commit `46e10fc`.” This described the state before Implementation acceptance and is now stale.
+  Corrected statement: Overlord acceptance run 3 passed the complete `:app:testDebugUnitTest` task on candidate `3726b3e7b109e2e7ff01eb4c5bb24b1113733d83`; all 235 tests executed non-skipped and exclusions were empty. Evidence: `evidence/server2-acceptance-run-3/result.json` and `evidence/server2-acceptance-run-3/summary.md`; run `d4a0eeaf-ef3a-44a8-b944-ad4d0ca2f0c4`.
 
 ### Design: SDK-root `.knownPackages` exception
 
-- **Sealed artifact:** `Design` — `design.md`, `## Build and test flow`, item 1.
-- **Incorrect statement:** “Post-prefetch validation uses `lstat` on every SDK-root entry and requires exactly four real directories: `build-tools`, `cmdline-tools`, `licenses`, and `platforms`. Files, symlinks, special entries, unknown directories, and a lingering `.temp` entry fail.”
-- **Corrected statement:** The four named directories are required; one `.knownPackages` entry is allowed only as a regular, non-symlink file no larger than 65,536 bytes. Other unexpected entries remain invalid.
-- **Evidence:** Overlord run 1 `5a86e4e0-bf08-49e1-9382-c70ae72f764b` observed the regular `.knownPackages` file; see `evidence/server2-acceptance-run-1/result.json` and `summary.md`. The current rule is in `design.md` and enforced by `scripts/server2_image_bootstrap.py` and its focused tests.
+- Sealed artifact: `Design` — `design.md`, `## Build and test flow`, item 1.
+  Incorrect statement: “Post-prefetch validation uses `lstat` on every SDK-root entry and requires exactly four real directories: `build-tools`, `cmdline-tools`, `licenses`, and `platforms`. Files, symlinks, special entries, unknown directories, and a lingering `.temp` entry fail.”
+  Corrected statement: The four named directories are required; one `.knownPackages` entry is allowed only as a regular, non-symlink file no larger than 65,536 bytes. Other unexpected entries remain invalid. Evidence: Overlord run 1 `5a86e4e0-bf08-49e1-9382-c70ae72f764b` observed the regular `.knownPackages` file; see `evidence/server2-acceptance-run-1/result.json` and `summary.md`. The current rule is in `design.md` and enforced by `scripts/server2_image_bootstrap.py` and its focused tests.
 
 ### Design: verification metadata parts
 
-- **Sealed artifact:** `Design` — `design.md`, `## Dependency verification scope and updates`.
-- **Incorrect statement:** “Keep the reviewed SHA-256 metadata at `scripts/server2-verification-metadata.xml`” and refresh/copy that single file.
-- **Corrected statement:** Store the unchanged metadata as contiguous, line-boundary parts under `scripts/server2-verification-metadata/`; the shared helper validates and reassembles the exact bytes for image bootstrap and test entry.
-- **Evidence:** The Overlord's `path_too_large` ruling; `scripts/server2-verification-metadata/part-01.xml`, `part-02.xml`, `scripts/server2_verification_metadata.py`, and `tests/test_server2_verification_metadata.py`. Run 3 used assembled metadata SHA-256 `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`, recorded in `evidence/server2-acceptance-run-3/result.json`.
+- Sealed artifact: `Design` — `design.md`, `## Dependency verification scope and updates`.
+  Incorrect statement: “Keep the reviewed SHA-256 metadata at `scripts/server2-verification-metadata.xml`” and refresh/copy that single file.
+  Corrected statement: Store the unchanged metadata as contiguous, line-boundary parts under `scripts/server2-verification-metadata/`; the shared helper validates and reassembles the exact bytes for image bootstrap and test entry. Evidence: The Overlord's `path_too_large` ruling; `scripts/server2-verification-metadata/part-01.xml`, `part-02.xml`, `scripts/server2_verification_metadata.py`, and `tests/test_server2_verification_metadata.py`. Run 3 used assembled metadata SHA-256 `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`, recorded in `evidence/server2-acceptance-run-3/result.json`.
 
 ### Spec: verification metadata parts
 
-- **Sealed artifact:** `Spec` — `specs/server2-test-route/spec.md`, `Requirement: Dependency verification is scoped to the temporary route`.
-- **Incorrect statement:** “The Gradle verification metadata for this route SHALL be stored at `scripts/server2-verification-metadata.xml`” and copied as a single file.
-- **Corrected statement:** The metadata is stored in one to three contiguous, non-empty, bounded regular-file parts under `scripts/server2-verification-metadata/` and assembled byte-for-byte by the shared helper before strict verification.
-- **Evidence:** The Overlord's `path_too_large` ruling and the Implementation's metadata helper, exact reassembly tests, and run 3 assembled-metadata digest in `evidence/server2-acceptance-run-3/result.json`.
+- Sealed artifact: `Spec` — `specs/server2-test-route/spec.md`, `Requirement: Dependency verification is scoped to the temporary route`.
+  Incorrect statement: “The Gradle verification metadata for this route SHALL be stored at `scripts/server2-verification-metadata.xml`” and copied as a single file.
+  Corrected statement: The metadata is stored in one to three contiguous, non-empty, bounded regular-file parts under `scripts/server2-verification-metadata/` and assembled byte-for-byte by the shared helper before strict verification. Evidence: The Overlord's `path_too_large` ruling and the Implementation's metadata helper, exact reassembly tests, and run 3 assembled-metadata digest in `evidence/server2-acceptance-run-3/result.json`.
 
 ### Design: full-suite feasibility and final-route gates
 
-- **Sealed artifact:** `Design` — `design.md`, `## Build and test flow`, item 3; `## Isolation and measurements`; and the final paragraph of `## Design-time feasibility results`.
-- **Incorrect statement:** The focused run left full-suite performance as an acceptance concern; the full suite could exceed remaining `/tmp` capacity; and the Design-time conclusion said there was no proof the complete suite fit or that final-route integrity gates were implemented.
-- **Corrected statement:** Acceptance run 3 passed the full suite on the final runtime candidate with all 235 tests executed, no exclusions, and the final route controls enabled. The runner measured `/tmp` peak use of 836,272,128 bytes with 237,469,696 bytes remaining. This proves the accepted candidate completed within the measured limits; it does not promise the same capacity for future suite growth.
-- **Evidence:** `evidence/server2-acceptance-run-3/result.json`, `summary.md`, `disk-samples.txt`, and `test-output.txt`; run `d4a0eeaf-ef3a-44a8-b944-ad4d0ca2f0c4` on candidate `3726b3e7b109e2e7ff01eb4c5bb24b1113733d83`.
+- Sealed artifact: `Design` — `design.md`, `## Build and test flow`, item 3; `## Isolation and measurements`; and the final paragraph of `## Design-time feasibility results`.
+  Incorrect statement: The focused run left full-suite performance as an acceptance concern; the full suite could exceed remaining `/tmp` capacity; and the Design-time conclusion said there was no proof the complete suite fit or that final-route integrity gates were implemented.
+  Corrected statement: Acceptance run 3 passed the full suite on the final runtime candidate with all 235 tests executed, no exclusions, and the final route controls enabled. The runner measured `/tmp` peak use of 836,272,128 bytes with 237,469,696 bytes remaining. This proves the accepted candidate completed within the measured limits; it does not promise the same capacity for future suite growth. Evidence: `evidence/server2-acceptance-run-3/result.json`, `summary.md`, `disk-samples.txt`, and `test-output.txt`; run `d4a0eeaf-ef3a-44a8-b944-ad4d0ca2f0c4` on candidate `3726b3e7b109e2e7ff01eb4c5bb24b1113733d83`.
