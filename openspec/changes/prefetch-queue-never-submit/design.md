@@ -90,10 +90,14 @@ Add a focused regression test named
 cancellation windows: first hold A during its body read, cancel it, start B
 for the same key, let B store and return its audio, then release A to finish
 unwinding; then hold A after its cache store but before future completion,
-cancel A with `cancelAll()`, let B for the same key store and return its audio,
-and release A to finish conditional cleanup. Assert B's exact bytes remain in the cache and
-the normal playback path can hand that file to `TtsPlaybackService`
-(`setMediaItem`, `prepare`, and `play`). Also add
+cancel A with `cancelAll()`, let B from a second client sharing the same cache
+directory and cache manager store and return its audio, and release A to finish
+conditional cleanup. The second client is needed because each client's
+single-thread I/O executor must remain free to complete B while A is held.
+Assert B's exact bytes remain in the cache, then invoke
+`TtsPlaybackService.play()` with that cache key and a mocked player. Verify the
+service passes the cached file URI to `setMediaItem` and calls `prepare()` and
+`play()` in order. Also add
 `cancelAllDoesNotDeleteOwnedReconciliationTempFile` to prove the removed
 directory-wide sweep leaves a temp file owned by legacy in-flight
 reconciliation intact while `cancelAll()` runs.
