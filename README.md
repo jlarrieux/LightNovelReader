@@ -179,8 +179,10 @@ runtime tree. The full `:app:testDebugUnitTest` task reported and executed all
 235 non-skipped tests with an empty exclusion inventory. In the
 network-disabled test container, `/tmp` started empty, peaked at 836,272,128
 bytes used, and retained 237,469,696 bytes on its 1 GiB capacity. The runner's
-Docker-root sampler recorded a 25,052,487,680-byte minimum, above the 10 GiB
-abort floor; cleanup completed and the image ID set was unchanged. See the
+10-second Docker-root sampler in `result.json` reported a 25,052,487,680-byte
+minimum. The separate retained `disk-samples.txt` series bottoms out at
+25,562,009,600 bytes; both readings stayed above the 10 GiB abort floor.
+Cleanup completed and the image ID set was unchanged. See the
 [acceptance evidence](openspec/changes/server2-docker-test-route/evidence/server2-acceptance-run-3/summary.md)
 for the measured details and source records.
 

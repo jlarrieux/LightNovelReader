@@ -16,10 +16,13 @@ to 2026-12-05T02:26Z.
   836,272,128 bytes with 237,469,696 bytes remaining; final use 836,206,592
   bytes with 237,535,232 bytes remaining.
 - Server2 filesystem snapshots recorded 28,081,807,360 bytes free before and
-  28,162,199,552 bytes after. The runner's 10-second Docker-root sampler
-  recorded 28,081,356,800 bytes before and a 25,052,487,680-byte minimum. This
-  stayed above the 21,474,836,480-byte admission threshold and
-  10,737,418,240-byte abort floor.
+  28,162,199,552 bytes after. The runner's 10-second Docker-root sampler,
+  recorded in `result.json`, reported 28,081,356,800 bytes before and a
+  25,052,487,680-byte minimum. The separate retained `disk-samples.txt` series
+  has a lowest sampled Docker-root value of 25,562,009,600 bytes at
+  2026-12-05T02:25:31Z; it is an independent series and does not reproduce the
+  runner's 10-second minimum. Both minima were above the 21,474,836,480-byte
+  admission threshold and 10,737,418,240-byte abort floor.
 - Cleanup completed; the container list and image ID set matched before and
   after.
 
