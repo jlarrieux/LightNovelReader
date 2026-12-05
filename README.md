@@ -170,8 +170,19 @@ The runner keeps its fixed controls: read-only image root, no network, 1 GiB
 state to `/tmp`, leaves executables and native libraries on the image root,
 uses offline Gradle with strict dependency verification, and records `/tmp`
 capacity plus initial, peak, and final use and remaining space. The runner also
-requires 20 GiB free disk at admission and aborts below 10 GiB; the Overlord
-records fresh server2 filesystem and Docker-root measurements for acceptance.
+requires 20 GiB free disk at admission and aborts below 10 GiB; each acceptance
+run records fresh server2 filesystem and Docker-root measurements.
+
+Overlord acceptance run `8495aeb6-bc51-49a4-9a5a-56407f2f724a` passed from a
+clean checkout of commit `b666a6d554b47546fc4e3a459a18dccc18e55aa0`. The full
+`:app:testDebugUnitTest` task reported and executed all 235 non-skipped tests
+with an empty exclusion inventory. In the network-disabled test container,
+`/tmp` started empty, peaked at 836,190,208 bytes used, and retained 237,551,616
+bytes on its 1 GiB capacity. The runner's Docker-root sampler recorded a
+24,155,172,864-byte minimum; an independent Overlord sampler recorded
+23,542,312,960 bytes, above the 10 GiB floor. See the
+[acceptance evidence](openspec/changes/server2-docker-test-route/evidence/server2-acceptance-run-2/summary.md)
+for the measured details and source records.
 
 The checked inputs are:
 
