@@ -54,9 +54,7 @@ that skill disagree about deployment, this file wins.
 - Server2 currently supports only its clean Docker image build and the full
   `:app:testDebugUnitTest` suite. It returns bounded result data and logs. Do
   not use this route for APK production or other Gradle tasks.
-- Instrumented and emulator tests are undecided (Akasha task
-  `6b13791fa7a7123e602a23ca`). Do not claim that they run on server2 or add a
-  separate rule for them; workspace rules continue to apply.
+- Emulator and instrumented tests belong on server2, and later on any server that can run them (Jean, 2026-12-05). server2 has no route for them yet (Akasha `6b13791fa7a7123e602a23ca`). Until it does, a targeted emulator check or named instrumented tests may run on this laptop, one emulator at a time, recorded in the change evidence. The full instrumented suite never runs on this laptop. This allowance ends when the server2 route exists.
 
 ### Decide before starting Gradle
 
@@ -68,8 +66,8 @@ Use these observable definitions before invoking Gradle:
   `$GRADLE_USER_HOME`
   (or `~/.gradle` when unset), and no cold condition below. A **cold checkout**
   lacks any of these observable conditions: that prior same-variant APK build;
-  a non-empty Gradle user cache; or an unchanged Gradle wrapper, Android Gradle
-  Plugin, and Kotlin version since that build. Treat `clean`, `--rerun-tasks`,
+  a non-empty Gradle user cache; or unchanged version numbers of the Gradle wrapper, the Android Gradle
+  Plugin and Kotlin since that build (other edits to the files that hold them do not count). Treat `clean`, `--rerun-tasks`,
   and `--no-build-cache` as cold-build requests. Do not start a laptop Gradle
   build or focused test from a cold checkout.
 - An **incremental APK build** requests an APK-producing Gradle task for one
