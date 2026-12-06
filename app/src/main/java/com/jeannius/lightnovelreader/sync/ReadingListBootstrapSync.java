@@ -12,10 +12,13 @@ import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
 import com.jeannius.lightnovelreader.model.Novel;
 import com.jeannius.lightnovelreader.tts.TtsServerConfig;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -57,6 +60,25 @@ public final class ReadingListBootstrapSync {
         @Override public void w(String msg) { Log.w(TAG, msg); }
         @Override public void w(String msg, Throwable t) { Log.w(TAG, msg, t); }
         @Override public void e(String msg, Throwable t) { Log.e(TAG, msg, t); }
+    }
+
+    private static final class PendingSync {
+        final String novelUrl;
+        Novel novel;
+        String chapterUrl;
+
+        PendingSync(String novelUrl, Novel novel, String chapterUrl) {
+            this.novelUrl = novelUrl;
+            this.novel = novel;
+            this.chapterUrl = chapterUrl;
+        }
+
+        void selectIfMoreRecentlyRead(Novel candidate, String candidateChapterUrl) {
+            if (candidate.getLastReadDate() > novel.getLastReadDate()) {
+                novel = candidate;
+                chapterUrl = candidateChapterUrl;
+            }
+        }
     }
 
     private ReadingListBootstrapSync() {}
@@ -110,7 +132,10 @@ public final class ReadingListBootstrapSync {
                 readingNovels = dbHelper.getNovelsByStatus(Novel.Status.READING);
             }
 
-            Set<Novel> pending = new LinkedHashSet<>();
+            List<PendingSync> pending = new ArrayList<>();
+            Map<String, PendingSync> pendingRoyalRoad = new HashMap<>();
+            Set<String> alreadySeededRoyalRoad = new HashSet<>();
+            Set<Novel> pendingIndependentRows = new LinkedHashSet<>();
             int alreadyCount = 0;
             for (Novel novel : readingNovels) {
                 if (novel.getStatus() != Novel.Status.READING) {
@@ -120,11 +145,30 @@ public final class ReadingListBootstrapSync {
                 if (chapterUrl == null) {
                     continue;
                 }
-                String novelUrl = NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
+                String novelUrl = NovelUrlExtractor.extractRecognizedRoyalRoadNovelUrl(chapterUrl);
+                if (novelUrl != null) {
+                    if (seeded.contains(novelUrl)) {
+                        if (alreadySeededRoyalRoad.add(novelUrl)) {
+                            alreadyCount++;
+                        }
+                        continue;
+                    }
+                    PendingSync existing = pendingRoyalRoad.get(novelUrl);
+                    if (existing != null) {
+                        existing.selectIfMoreRecentlyRead(novel, chapterUrl);
+                        continue;
+                    }
+                    PendingSync dispatch = new PendingSync(novelUrl, novel, chapterUrl);
+                    pending.add(dispatch);
+                    pendingRoyalRoad.put(novelUrl, dispatch);
+                    continue;
+                }
+
+                novelUrl = NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
                 if (seeded.contains(novelUrl)) {
                     alreadyCount++;
-                } else {
-                    pending.add(novel);
+                } else if (pendingIndependentRows.add(novel)) {
+                    pending.add(new PendingSync(novelUrl, novel, chapterUrl));
                 }
             }
 
@@ -136,13 +180,14 @@ public final class ReadingListBootstrapSync {
                     : new ReadingPositionSyncClient(appContext, baseUrl);
 
             int dispatched = 0;
-            for (Novel novel : pending) {
+            for (PendingSync item : pending) {
+                Novel novel = item.novel;
                 String title = novel.getTitle();
                 try {
-                    String chapterUrl = resolveChapterUrl(novel);
-                    String novelUrl = NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
-                    ReadingPositionSyncClient.SyncCallback callback = buildCallback(appContext, novelUrl);
-                    syncClient.syncPosition(novelUrl, title, chapterUrl, null, null, callback);
+                    ReadingPositionSyncClient.SyncCallback callback =
+                            buildCallback(appContext, item.novelUrl);
+                    syncClient.syncPosition(
+                            item.novelUrl, title, item.chapterUrl, null, null, callback);
                     dispatched++;
                 } catch (Throwable t) {
                     logger.w("ReadingListBootstrap: skipped novel title=" + title

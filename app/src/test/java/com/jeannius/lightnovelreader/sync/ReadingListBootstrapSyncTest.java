@@ -62,6 +62,16 @@ public class ReadingListBootstrapSyncTest {
         prefs.presetString("seeded_novel_urls_v1_base_url", "http://test.local:8880");
     }
 
+    private void reinstallBootstrapHooks() {
+        ReadingListBootstrapSync.resetForTest();
+        ReadingListBootstrapSync.setRunInlineForTest(true);
+        ReadingListBootstrapSync.setPrefsForTest(prefs);
+        ReadingListBootstrapSync.setNovelSourceForTest(() -> novels);
+        ReadingListBootstrapSync.setSyncClientForTest(syncClient);
+        ReadingListBootstrapSync.setBaseUrlForTest("http://test.local:8880");
+        ReadingListBootstrapSync.setLoggerForTest(log);
+    }
+
     @After
     public void tearDown() {
         ReadingListBootstrapSync.resetForTest();
@@ -310,6 +320,139 @@ public class ReadingListBootstrapSyncTest {
 
         assertEquals(0, syncClient.calls.size());
         assertTrue(prefs.seeded().isEmpty());
+    }
+
+    @Test
+    public void royalRoadLegacySeedResendsAndSeedsCanonicalNovelAddress() {
+        String chapterUrl =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/2857408/chapter-1709";
+        String oldChapterKey =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/2857408";
+        String canonicalKey = "https://www.royalroad.com/fiction/22518/chrysalis";
+        novels.add(novel("Chrysalis", chapterUrl, Novel.Status.READING));
+        prefs.presetSeeded(new HashSet<>(Collections.singletonList(oldChapterKey)));
+        syncClient.respondNextWith(true, 201, null);
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(1, syncClient.calls.size());
+        assertEquals(canonicalKey, syncClient.calls.get(0).novelUrl);
+        assertEquals(chapterUrl, syncClient.calls.get(0).currentChapterUrl);
+        assertTrue(prefs.seeded().contains(oldChapterKey));
+        assertTrue(prefs.seeded().contains(canonicalKey));
+    }
+
+    @Test
+    public void failedRoyalRoadCanonicalSeedRetriesOnLaterBootstrapRun() {
+        String chapterUrl =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/2857408";
+        String canonicalKey = "https://www.royalroad.com/fiction/22518/chrysalis";
+        novels.add(novel("Chrysalis", chapterUrl, Novel.Status.READING));
+        syncClient.respondNextWith(false, 500, null);
+
+        ReadingListBootstrapSync.run(context);
+        assertEquals(1, syncClient.calls.size());
+        assertFalse(prefs.seeded().contains(canonicalKey));
+
+        reinstallBootstrapHooks();
+        syncClient.respondNextWith(true, 201, null);
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(2, syncClient.calls.size());
+        assertEquals(canonicalKey, syncClient.calls.get(1).novelUrl);
+        assertTrue(prefs.seeded().contains(canonicalKey));
+    }
+
+    @Test
+    public void royalRoadGroupSelectsLatestReadAndFirstRowWhenDatesTie() {
+        String firstUrl =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/100";
+        String latestFirstUrl =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/200";
+        String latestTieUrl =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/300";
+        Novel older = novel("Older", firstUrl, Novel.Status.READING);
+        Novel latestFirst = novel("Latest first", latestFirstUrl, Novel.Status.READING);
+        Novel latestTie = novel("Latest tie", latestTieUrl, Novel.Status.READING);
+        older.setLastReadDate(10L);
+        latestFirst.setLastReadDate(20L);
+        latestTie.setLastReadDate(20L);
+        novels.add(older);
+        novels.add(latestFirst);
+        novels.add(latestTie);
+        syncClient.respondNextWith(true, 201, null);
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(1, syncClient.calls.size());
+        assertEquals("Latest first", syncClient.calls.get(0).novelTitle);
+        assertEquals(latestFirstUrl, syncClient.calls.get(0).currentChapterUrl);
+    }
+
+    @Test
+    public void royalRoadGroupsKeepFirstSeenDispatchPosition() {
+        Novel firstGroupRow = novel("First group older",
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/100",
+                Novel.Status.READING);
+        Novel middleGenericRow = novel("Middle generic",
+                "https://example.com/story/chapter-1", Novel.Status.READING);
+        Novel lastGroupRow = novel("Last group",
+                "https://www.royalroad.com/fiction/33333/other/chapter/200",
+                Novel.Status.READING);
+        Novel firstGroupLatestRow = novel("First group latest",
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/300",
+                Novel.Status.READING);
+        firstGroupRow.setLastReadDate(1L);
+        firstGroupLatestRow.setLastReadDate(5L);
+        novels.add(firstGroupRow);
+        novels.add(middleGenericRow);
+        novels.add(lastGroupRow);
+        novels.add(firstGroupLatestRow);
+        for (int i = 0; i < 3; i++) {
+            syncClient.respondNextWith(true, 201, null);
+        }
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(3, syncClient.calls.size());
+        assertEquals("https://www.royalroad.com/fiction/22518/chrysalis",
+                syncClient.calls.get(0).novelUrl);
+        assertEquals("First group latest", syncClient.calls.get(0).novelTitle);
+        assertEquals("https://example.com/story",
+                syncClient.calls.get(1).novelUrl);
+        assertEquals("https://www.royalroad.com/fiction/33333/other",
+                syncClient.calls.get(2).novelUrl);
+    }
+
+    @Test
+    public void seededRoyalRoadGroupSkipsWhileOtherRowsRemainIndependent() {
+        String canonicalKey = "https://www.royalroad.com/fiction/22518/chrysalis";
+        String genericChapterUrl = "https://example.com/story/chapter-1";
+        String unsupportedRoyalRoadUrl =
+                "https://www.royalroad.com/fiction/not-numeric/story/chapter/10";
+        novels.add(novel("Seeded one",
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/100",
+                Novel.Status.READING));
+        novels.add(novel("Seeded two",
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/200",
+                Novel.Status.READING));
+        novels.add(novel("Generic one", genericChapterUrl, Novel.Status.READING));
+        novels.add(novel("Generic two", genericChapterUrl, Novel.Status.READING));
+        novels.add(novel("Unsupported one", unsupportedRoyalRoadUrl, Novel.Status.READING));
+        novels.add(novel("Unsupported two", unsupportedRoyalRoadUrl, Novel.Status.READING));
+        prefs.presetSeeded(new HashSet<>(Collections.singletonList(canonicalKey)));
+        for (int i = 0; i < 4; i++) {
+            syncClient.respondNextWith(true, 201, null);
+        }
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(4, syncClient.calls.size());
+        assertEquals("https://example.com/story", syncClient.calls.get(0).novelUrl);
+        assertEquals("https://example.com/story", syncClient.calls.get(1).novelUrl);
+        assertEquals(unsupportedRoyalRoadUrl, syncClient.calls.get(2).novelUrl);
+        assertEquals(unsupportedRoyalRoadUrl, syncClient.calls.get(3).novelUrl);
+        assertTrue(prefs.seeded().contains(canonicalKey));
     }
 
     @Test
@@ -609,7 +752,8 @@ public class ReadingListBootstrapSyncTest {
         public void syncPosition(String novelUrl, String novelTitle, String currentChapterUrl,
                                   String previousChapterUrl, String nextChapterUrl,
                                   SyncCallback callback) {
-            Call call = new Call(novelUrl, callback);
+            Call call = new Call(novelUrl, novelTitle, currentChapterUrl,
+                    previousChapterUrl, nextChapterUrl, callback);
             calls.add(call);
             if (beforeSync != null) beforeSync.run();
             if (syncBehaviour != null) {
@@ -624,8 +768,20 @@ public class ReadingListBootstrapSyncTest {
 
         static class Call {
             final String novelUrl;
+            final String novelTitle;
+            final String currentChapterUrl;
+            final String previousChapterUrl;
+            final String nextChapterUrl;
             final SyncCallback callback;
-            Call(String u, SyncCallback c) { novelUrl = u; callback = c; }
+            Call(String u, String title, String chapter, String previous, String next,
+                 SyncCallback c) {
+                novelUrl = u;
+                novelTitle = title;
+                currentChapterUrl = chapter;
+                previousChapterUrl = previous;
+                nextChapterUrl = next;
+                callback = c;
+            }
         }
 
         static class CallResponse {
