@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-05 (chg_lightnovelreader_006: prefetch and the offline queue no longer submit)
-**Anchor:** main @ e379c0c
+**Last updated:** 2026-12-05 (chg_lightnovelreader_007: Royal Road chapters sync under the novel address)
+**Anchor:** main @ e731ea4
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -12,10 +12,10 @@
 | Question | State |
 | --- | --- |
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
-| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. 30-second skips work. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
+| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. 30-second skips work. Royal Road chapters now sync as the novel address (`/fiction/<id>/<slug>`), not the chapter address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a or T006b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
-| Current stage | MVP path: T002, T006a and T006b done; T005 and T001b are next, then Jean's acceptance (T007). |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-05: 204 of 204, none excluded, commit 2314670 (later commits change only `openspec/` and docs). Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Current stage | MVP path: T002, T006a, T006b and T005 done; T001b is next, then Jean's acceptance (T007). |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-05: 214 of 214, none excluded, commit 5f694d9, run `5a2b7ed3-605d-4fe3-a6b0-18db8276fe06` (later commits change only `openspec/` and docs). Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,13 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+T005 Royal Road novel address (`chg_lightnovelreader_007`, code 321a3ee, archived as
+`openspec/changes/archive/2026-12-06-royalroad-novel-url/`). `NovelUrlExtractor` maps six Royal Road
+chapter and novel path shapes to `https://www.royalroad.com/fiction/<id>[/<slug>]` for both senders
+(reader load and reading-list bootstrap); other hosts are unchanged. Bootstrap resends each Royal Road
+novel once, from its most recently read local row. Nothing stored on the phone or server was
+rewritten; the 77 chapter-shaped server positions are for T295 (`6b148808fe449a8c375125b4`). Before it:
 
 T006b prefetch and offline queue never submit (`chg_lightnovelreader_006`, code
 e6d6684, tests 2314670, archived as
@@ -58,10 +65,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | T005 Royal Road novel URL `6b0e4fecd9d3a639dc33205b` | unblocked |
-| 2 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | unblocked |
-| 3 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
-| last | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by T005 and T001b |
+| 1 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | unblocked |
+| 2 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
+| last | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by T001b |
 
 ## Findings and risks
 
@@ -84,7 +90,10 @@ foundation; playback speed picker; reading-list bootstrap sync.
    (`compose-foundation`, `instrumented-testing`), and
    `exoplayer-playback` describes auto-advance the code does not do
    (`6b125be85eedd0536cf955e1`).
-7. Untracked in the working tree: `openspec/changes/remove-ondemand-fallback/`
+7. Reading-list bootstrap can send display text such as "Chapter 123" instead of a URL, because
+   `resolveChapterUrl` prefers `currentChapter` (source reading only, not reproduced;
+   `6b14df1f13b4e577a6d1a5a8`).
+8. Untracked in the working tree (decision and spec reconciliation `6b14df2413b4e577a6d1a5a9`): `openspec/changes/remove-ondemand-fallback/`
    (stale: its play path is delivered, with different messages),
    `openspec/changes/archive/2026-04-14-bulk-reading-list-sync/`,
    `openspec/specs/bulk-reading-list-sync/`.

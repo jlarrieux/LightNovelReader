@@ -4,10 +4,15 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-05 chg_lightnovelreader_007: Royal Road chapters sync under the novel address
 - 2026-12-05 chg_lightnovelreader_006: prefetch and the offline queue never submit
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-05 chg_lightnovelreader_007: Royal Road chapters sync under the novel address
+
+Commits `321a3ee`, `5f694d9`, driver `e731ea4`, closeout after it. Akasha `6b0e4fecd9d3a639dc33205b` (done; the phone half is in T007 `6b1224e782579c0b8b0226c9`). `NovelUrlExtractor` returns `https://www.royalroad.com/fiction/<id>[/<slug>]` for six recognized Royal Road path shapes and leaves every other host and unrecognized Royal Road path as before; the reading-list bootstrap sends one payload per Royal Road novel, from the most recently read local row, once after the upgrade. Unit tests went from 204 to 214. server2 passed 214/214 on `5f694d9` (run `5a2b7ed3-605d-4fe3-a6b0-18db8276fe06`, cleanup complete); an emulator check against a local stub passed (old build sent chapter-shaped keys, new build one novel key, no job submission); no physical phone was used. The untracked `bulk-reading-list-sync` spec was kept out of the change (follow-up `6b14df2413b4e577a6d1a5a9`); the title-derived `currentChapter` defect is `6b14df1f13b4e577a6d1a5a8`. The checklist driver failed steps 8, 15, 16 and 17, done by hand. Evidence: `openspec/changes/archive/2026-12-06-royalroad-novel-url/evidence/`.
 
 ## 2026-12-05 chg_lightnovelreader_006: prefetch and the offline queue never submit
 
