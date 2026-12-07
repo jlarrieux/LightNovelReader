@@ -235,10 +235,7 @@ def main() -> None:
         os.environ.get('JAVA_TOOL_OPTIONS') == GRADLE_NATIVE_POLICY,
         GRADLE_NATIVE_POLICY, os.environ.get('JAVA_TOOL_OPTIONS'),
     )
-    if generate:
-        install_route_verification_metadata()
-    else:
-        install_route_verification_metadata()
+    install_route_verification_metadata()
     ANDROID_HOME.mkdir(parents=True, exist_ok=True)
     GRADLE_HOME.mkdir(parents=True, exist_ok=True)
     gradle = install_gradle()

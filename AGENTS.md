@@ -66,9 +66,16 @@ that skill disagree about deployment, this file wins.
   assemble metadata on 2026-12-07 (server2 run
   `72e347a0-4ea0-4420-88f7-5b88323b7733`; 334870 bytes, SHA-256
   `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`),
-  identical to the existing shared parts. This is generation evidence only;
-  the strict offline APK declaration has not yet been run. The builder that
-  would execute that declaration is not installed yet.
+  identical to the existing shared parts. The Overlord then ran the strict
+  offline `assemble-debug` declaration on server2 (run
+  `94b75476-305e-4741-aaa4-046371d11fb0`; passed, build succeeded, test exit 0,
+  cleanup complete, disk floor not crossed). Gradle completed 40 tasks and
+  produced a 30189357-byte APK with SHA-256
+  `12ac7ca5f6377755da97eb218e6a38b3e44cb50c4e64b78bf1fccbc80b5df970`;
+  reported memory peak was 4577148928 of 8589934592 bytes. The `/tmp` peak was
+  1053306880 of 1073741824 bytes, leaving thin headroom. That measurement
+  includes the APK copy, which the Janus builder sends to a separate volume.
+  The Janus builder itself is still not installed, so nothing has run on it.
 - The returned debug APK uses a throwaway debug key generated for that run. It
   is intended for a clean install or laptop re-signing. Installing over the
   laptop-signed app is expected to require uninstalling it; this has not been
