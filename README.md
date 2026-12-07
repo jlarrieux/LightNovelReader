@@ -291,3 +291,29 @@ is `python3 tests/test_server2_result_gate.py`.
 This route retires when Janus task `6b1357eec6eaa4e3d43c2039` (which supersedes
 `6b1320f35729529b263b0ba7`) has Janus run the
 suite and removes the temporary Docker route.
+
+# Remote debug APK declaration
+
+The repository includes the named `assemble-debug` Docker VM builder pair at
+`docker-vm-builder/declarations/assemble-debug/`. It builds the debug variant
+offline with strict Gradle dependency verification and returns
+`app-debug.apk`. Android SDK archives are fetched only during the networked
+image build and checked against the committed size, SHA-256, and SHA-1 pins in
+`scripts/android-sdk-pins.json` before extraction. The pin file records the
+Google repository index URL, its 2026-12-07 read date, and index SHA-256 as
+provenance; builds do not fetch the changing index.
+
+To regenerate dependency verification metadata after dependency changes, the
+Overlord builds `Dockerfile.assemble-generate` on server2 and runs
+`scripts/assemble_metadata_entry.py`. The script emits a gzip+base64 payload
+between `ASSEMBLE_METADATA_BEGIN` and `ASSEMBLE_METADATA_END`; decode it,
+verify the printed byte count and SHA-256, and split the XML into bounded parts
+with `scripts/server2_verification_metadata.py split` under
+`scripts/assemble-verification-metadata/`. The actual Gradle generation must
+run on server2; do not claim a build until the Overlord posts its run record.
+
+The isolated Docker VM builder that would execute the declaration is not
+installed yet. The APK is debug-signed with a throwaway key generated per run,
+so it is intended for a clean install or laptop re-signing. Installing it over
+the laptop-signed app is expected to require uninstalling the existing app;
+that behavior is unverified.

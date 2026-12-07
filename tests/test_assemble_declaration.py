@@ -1,0 +1,157 @@
+"""Regression coverage for the isolated assemble declaration and scripts."""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import gzip
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / 'scripts'
+sys.path.insert(0, str(SCRIPTS))
+
+
+def load_script(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+bootstrap = load_script(
+    'assemble_image_bootstrap', SCRIPTS / 'assemble_image_bootstrap.py',
+)
+entry = load_script(
+    'assemble_debug_entry', SCRIPTS / 'assemble_debug_entry.py',
+)
+metadata_entry = load_script(
+    'assemble_metadata_entry', SCRIPTS / 'assemble_metadata_entry.py',
+)
+
+
+def test_named_declaration_pair_has_expected_shape() -> None:
+    pair = ROOT / 'docker-vm-builder/declarations/assemble-debug'
+    runner_path = pair / 'runner.json'
+    output_path = pair / 'output.json'
+    runner = json.loads(runner_path.read_text())
+    output = json.loads(output_path.read_text())
+
+    assert set(runner) == {
+        'schema_version', 'dockerfile', 'context', 'test_argv', 'shm_size_mib',
+    }
+    assert runner == {
+        'schema_version': 1,
+        'dockerfile': 'Dockerfile.assemble',
+        'context': '.',
+        'test_argv': ['python3', 'scripts/assemble_debug_entry.py'],
+        'shm_size_mib': 64,
+    }
+    assert output == {'schema_version': 1, 'output_paths': ['app-debug.apk']}
+
+
+@pytest.mark.parametrize(('path', 'digest'), [
+    (ROOT / '.server2-docker-runner.json',
+     'c813ff522ebf35c60531a79a8c0272f28cad12a94dc176adcce4260b72542c5e'),
+    (ROOT / 'Dockerfile',
+     '67a94af35f675a936073016115a0fbb1ef6bc0d5aef3a4dbef5dfa1736262abb'),
+])
+def test_unit_test_route_files_remain_byte_identical(
+    path: Path, digest: str,
+) -> None:
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_sdk_download_rejects_wrong_or_missing_checksum(
+    tmp_path: Path, missing: bool,
+) -> None:
+    payload = b'archive bytes'
+    package = {
+        'url': 'https://dl.google.com/android/repository/package.zip',
+        'size_bytes': len(payload),
+        'sha256': None if missing else '0' * 64,
+        'sha1': hashlib.sha1(payload).hexdigest(),
+    }
+    response = mock.MagicMock()
+    response.__enter__.return_value.read.side_effect = [payload, b'']
+    destination = tmp_path / 'package.zip'
+    with mock.patch.object(
+        bootstrap.urllib.request, 'urlopen', return_value=response,
+    ):
+        with pytest.raises(RuntimeError):
+            bootstrap.verified_download(package, destination)
+    assert not destination.exists()
+
+
+def test_extraction_restores_zip_executable_bits(tmp_path: Path) -> None:
+    archive = tmp_path / 'sdk.zip'
+    with zipfile.ZipFile(archive, 'w') as zipped:
+        info = zipfile.ZipInfo('sdk/bin/tool')
+        info.external_attr = (0o100755 << 16)
+        zipped.writestr(info, b'#!/bin/sh\n')
+    destination = tmp_path / 'unpacked'
+
+    bootstrap.extract_checked(archive, destination)
+
+    assert os.access(destination / 'sdk/bin/tool', os.X_OK)
+
+
+def test_assemble_entry_fails_when_gradle_does_not_create_apk(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / 'source'
+    source.mkdir()
+    (source / 'app').mkdir()
+    gradle = tmp_path / 'gradle'
+    gradle.touch()
+    dependencies = tmp_path / 'dependencies'
+    dependencies.mkdir()
+    sdk = tmp_path / 'sdk'
+    sdk.mkdir()
+    aapt2 = tmp_path / 'aapt2'
+    aapt2.touch()
+    with (
+        mock.patch.object(entry, 'SOURCE', source),
+        mock.patch.object(entry, 'GRADLE', gradle),
+        mock.patch.object(entry, 'DEPENDENCY_CACHE', dependencies),
+        mock.patch.object(entry, 'ANDROID_HOME', sdk),
+        mock.patch.object(entry, 'AAPT2', aapt2),
+        mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
+        mock.patch.object(
+            entry, 'tmp_usage',
+            return_value=(entry.TMP_CAPACITY_BYTES, 0),
+        ),
+        mock.patch.object(entry, 'run_gradle', return_value=0),
+    ):
+        assert entry.main() == 1
+
+
+def test_generator_framing_round_trips_metadata(tmp_path: Path) -> None:
+    content = b'<verification-metadata>sample</verification-metadata>\n'
+    source = tmp_path / 'metadata.xml'
+    source.write_bytes(content)
+    output = io.StringIO()
+    with mock.patch.object(metadata_entry, 'METADATA', source):
+        with contextlib.redirect_stdout(output):
+            assert metadata_entry.main() == 0
+    lines = output.getvalue().splitlines()
+    begin = lines.index('ASSEMBLE_METADATA_BEGIN')
+    end = lines.index('ASSEMBLE_METADATA_END')
+    decoded = gzip.decompress(base64.b64decode(lines[begin + 1]))
+    assert begin + 2 == end
+    assert decoded == content
+    assert f'bytes={len(content)}' in lines[0]
+    assert f'sha256={hashlib.sha256(content).hexdigest()}' in lines[0]

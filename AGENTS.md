@@ -46,14 +46,28 @@ that skill disagree about deployment, this file wins.
   no exception to request (workspace `AGENTS.md`, Jean, 2026-12-04).
 - The only APK build allowed on this laptop is an incremental APK build in a
   warm checkout. Jean chose “Warm builds only” on 2026-12-05; Akasha task
-  `6b142eca8a9434ae7fac7784` tracks the server2 build work for cold/full APK
-  builds. The current server2 route does not return an APK.
+  `6b142eca8a9434ae7fac7784` tracks remote build work. This repository now has
+  a `docker-vm-builder/declarations/assemble-debug` pair and checksum-pinned
+  SDK inputs for returning `app-debug.apk`. The isolated Docker VM builder that
+  would run it is not installed yet; do not claim an APK build until the
+  Overlord posts a run record.
 - Quick incremental builds, installing a warm-built APK on a phone or emulator,
   and manual checks stay on the laptop. Focused unit tests for named classes
   (`--tests`) in a warm checkout also stay on the laptop.
-- Server2 currently supports only its clean Docker image build and the full
-  `:app:testDebugUnitTest` suite. It returns bounded result data and logs. Do
-  not use this route for APK production or other Gradle tasks.
+- The committed server2 route supports its clean Docker image build and the
+  full `:app:testDebugUnitTest` suite, with bounded result data and logs. Do not
+  use that route for APK production or other Gradle tasks. To generate or
+  refresh assemble dependency verification metadata, build
+  `Dockerfile.assemble-generate` on server2 and run
+  `scripts/assemble_metadata_entry.py`; decode the gzip+base64 payload between
+  its framing lines, verify the reported byte count and SHA-256, then split the
+  XML with `scripts/server2_verification_metadata.py` into
+  `scripts/assemble-verification-metadata/`. Only the Overlord runs the real
+  Gradle generator on server2.
+- The returned debug APK uses a throwaway debug key generated for that run. It
+  is intended for a clean install or laptop re-signing. Installing over the
+  laptop-signed app is expected to require uninstalling it; this has not been
+  verified.
 - Emulator and instrumented tests belong on server2, and later on any server that can run them (Jean, 2026-12-05). server2 has no route for them yet (Akasha `6b13791fa7a7123e602a23ca`). Until it does, a targeted emulator check or named instrumented tests may run on this laptop, one emulator at a time, recorded in the change evidence. The full instrumented suite never runs on this laptop. This allowance ends when the server2 route exists.
 
 ### Decide before starting Gradle
