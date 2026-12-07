@@ -247,7 +247,6 @@ public class CachedAudioPlaybackEmulatorTest {
         assertNotNull(before);
         MockResponse notModified = new MockResponse().setResponseCode(304)
                 .setHeader("ETag", strongEtag(original));
-        assertEquals(0L, notModified.getBody().size());
         server.enqueue(notModified);
 
         File selected = client.revalidateCachedAudio(CHAPTER_URL, before, true, null)

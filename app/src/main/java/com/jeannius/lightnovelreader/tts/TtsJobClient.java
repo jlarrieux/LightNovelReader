@@ -412,7 +412,8 @@ public class TtsJobClient {
         } catch (Exception error) {
             if (!future.isCancelled()) {
                 completeWithCurrentCache(future, snapshot.key,
-                        error instanceof SocketTimeoutException ? "network_timeout" : "fetch_failed");
+                        error instanceof SocketTimeoutException ? "network_timeout" : "fetch_failed",
+                        error.getClass().getSimpleName());
             }
         } finally {
             if (tempFile != null && tempFile.exists() && !tempFile.delete()) {
@@ -532,23 +533,38 @@ public class TtsJobClient {
     }
 
     private void completeWithCurrentCache(RevalidationFuture future, String key, String outcome) {
+        completeWithCurrentCache(future, key, outcome, null);
+    }
+
+    private void completeWithCurrentCache(RevalidationFuture future, String key, String outcome,
+                                          String exceptionClass) {
         AudioCacheManager.CacheSnapshot current = audioCacheManager.snapshot(key);
-        if (current == null) completeRevalidationNotReady(future, "not_ready");
-        else completeRevalidation(future, current.file, outcome);
+        if (current == null) completeRevalidationNotReady(future, "not_ready", exceptionClass);
+        else completeRevalidation(future, current.file, outcome, exceptionClass);
     }
 
     private void completeRevalidation(RevalidationFuture future, File file, String outcome) {
+        completeRevalidation(future, file, outcome, null);
+    }
+
+    private void completeRevalidation(RevalidationFuture future, File file, String outcome,
+                                      String exceptionClass) {
         synchronized (future) {
             if (future.isCancelled()) return;
-            future.logOutcome(outcome, monotonicClock.getAsLong());
+            future.logOutcome(outcome, monotonicClock.getAsLong(), exceptionClass);
             future.complete(file);
         }
     }
 
     private void completeRevalidationNotReady(RevalidationFuture future, String outcome) {
+        completeRevalidationNotReady(future, outcome, null);
+    }
+
+    private void completeRevalidationNotReady(RevalidationFuture future, String outcome,
+                                              String exceptionClass) {
         synchronized (future) {
             if (future.isCancelled()) return;
-            future.logOutcome(outcome, monotonicClock.getAsLong());
+            future.logOutcome(outcome, monotonicClock.getAsLong(), exceptionClass);
             future.completeExceptionally(new TtsNotReadyException());
         }
     }
@@ -564,11 +580,16 @@ public class TtsJobClient {
         }
 
         void logOutcome(String outcome, long nowNanos) {
+            logOutcome(outcome, nowNanos, null);
+        }
+
+        void logOutcome(String outcome, long nowNanos, String exceptionClass) {
             if (!logged.compareAndSet(false, true)) return;
             lastCachedRevalidationOutcomeForTesting = outcome;
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(
                     Math.max(0L, nowNanos - startedAtNanos));
             JeanniusLogger.log(TAG, "cached revalidation outcome=" + outcome
+                    + (exceptionClass == null ? "" : " exception=" + exceptionClass)
                     + " elapsed_ms=" + elapsedMs);
         }
 
