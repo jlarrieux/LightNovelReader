@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-05 (chg_lightnovelreader_007: Royal Road chapters sync under the novel address)
-**Anchor:** main @ e731ea4
+**Last updated:** 2026-12-07 (chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder; app code unchanged)
+**Anchor:** main @ 39a98ec
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. 30-second skips work. Royal Road chapters now sync as the novel address (`/fiction/<id>/<slug>`), not the chapter address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a or T006b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b and T005 done; T001b is next, then Jean's acceptance (T007). |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-05: 214 of 214, none excluded, commit 5f694d9, run `5a2b7ed3-605d-4fe3-a6b0-18db8276fe06` (later commits change only `openspec/` and docs). Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-07: 214 of 214, none excluded, commit 39a98ec, run `6171c74b-243b-4063-a286-0ec767055939`; Python route tests 29 passed. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,12 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+APK build declaration (`chg_lightnovelreader_008`, merge 39a98ec, Akasha `6b142eca8a9434ae7fac7784`):
+`docker-vm-builder/declarations/assemble-debug/` builds `assembleDebug` from checksum-pinned SDK
+archives and strict Gradle checksums. Proven once offline on server2 (run
+`94b75476-305e-4741-aaa4-046371d11fb0`, 30,189,357-byte APK, not returned). The Janus builder that
+would run it is not installed. Before it:
 
 T005 Royal Road novel address (`chg_lightnovelreader_007`, code 321a3ee, archived as
 `openspec/changes/archive/2026-12-06-royalroad-novel-url/`). `NovelUrlExtractor` maps six Royal Road
@@ -71,9 +77,10 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 ## Findings and risks
 
-1. Cold or full APK builds have no place to run until server2 can return an APK
-   (design done; app step `6b142eca8a9434ae7fac7784`): after a Gradle, Android plugin or Kotlin version upgrade, or
-   in a fresh clone or worktree, no new APK can be built.
+1. Cold or full APK builds still cannot be had: the declaration exists, but the Janus builder is
+   not installed, so after a Gradle, Android plugin or Kotlin upgrade, or in a fresh clone or
+   worktree, no new APK can be built. The assemble run left only about 20 MB of the 1 GiB `/tmp`
+   limit free (peak 1,053,306,880 bytes, including the 30 MB APK copy; Akasha follow-up filed).
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,272,128 bytes, 2026-12-04); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.

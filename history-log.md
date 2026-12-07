@@ -4,11 +4,18 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-07 chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder
 - 2026-12-05 chg_lightnovelreader_007: Royal Road chapters sync under the novel address
 - 2026-12-05 chg_lightnovelreader_006: prefetch and the offline queue never submit
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-07 chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder
+
+Commits `fc0dbd0`, `d0a9ec6`, `c7181d9`, `a2c23ae`, merge `39a98ec`; Akasha `6b142eca8a9434ae7fac7784`. Talit with a director, `gpt-6-luna` for all roles, Overlord `overlord-janus-240b`. Adds the named pair `docker-vm-builder/declarations/assemble-debug/`, `Dockerfile.assemble`, SDK pins (`scripts/android-sdk-pins.json`: platform-36 r02 and build-tools 36.0.0 by SHA-256, verified before extraction) and a checksum generator (`Dockerfile.assemble-generate`). The unit-test route files and shared checksum parts are unchanged: the generator output was byte-identical to them. Jean allowed, once, running throwaway commits on server2's Docker route for this proof ("Server2 route"). Generator run `72e347a0-4ea0-4420-88f7-5b88323b7733`; strict offline assemble run `94b75476-305e-4741-aaa4-046371d11fb0`: passed, APK 30,189,357 bytes, memory peak 4,577,148,928 bytes, `/tmp` peak 1,053,306,880 of 1,073,741,824. No APK was returned and nothing has run on the Janus builder, which is not installed. The Overlord sent back one bug before the first server2 run (a build-tools executable count that would have refused the real zip). Proof of green for the unit suite: server2 run `6171c74b-243b-4063-a286-0ec767055939`, 214/214 on `39a98ec`; Python tests 29 passed on the laptop; instrumented suite not run. Evidence: `~/.talaria/overlord-runs/lnr-assemble-6b142eca-20261207/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-05 (chg_lightnovelreader_007: Royal Road chapters sync under the novel address)
 
 ## 2026-12-05 chg_lightnovelreader_007: Royal Road chapters sync under the novel address
 
