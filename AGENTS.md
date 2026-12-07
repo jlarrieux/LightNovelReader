@@ -46,14 +46,40 @@ that skill disagree about deployment, this file wins.
   no exception to request (workspace `AGENTS.md`, Jean, 2026-12-04).
 - The only APK build allowed on this laptop is an incremental APK build in a
   warm checkout. Jean chose “Warm builds only” on 2026-12-05; Akasha task
-  `6b142eca8a9434ae7fac7784` tracks the server2 build work for cold/full APK
-  builds. The current server2 route does not return an APK.
+  `6b142eca8a9434ae7fac7784` tracks remote build work. This repository now has
+  a `docker-vm-builder/declarations/assemble-debug` pair and checksum-pinned
+  SDK inputs for returning `app-debug.apk`. The isolated Docker VM builder that
+  would run it is not installed yet; do not claim an APK build until the
+  Overlord posts a run record.
 - Quick incremental builds, installing a warm-built APK on a phone or emulator,
   and manual checks stay on the laptop. Focused unit tests for named classes
   (`--tests`) in a warm checkout also stay on the laptop.
-- Server2 currently supports only its clean Docker image build and the full
-  `:app:testDebugUnitTest` suite. It returns bounded result data and logs. Do
-  not use this route for APK production or other Gradle tasks.
+- The committed server2 route supports its clean Docker image build and the
+  full `:app:testDebugUnitTest` suite, with bounded result data and logs. Do not
+  use that route for APK production or other Gradle tasks. To generate or
+  refresh assemble dependency verification metadata, build
+  `Dockerfile.assemble-generate` on server2 and run
+  `scripts/assemble_metadata_entry.py`; decode the gzip+base64 payload between
+  its framing lines, verify the reported byte count and SHA-256, then split the
+  XML with `scripts/server2_verification_metadata.py` into the shared
+  `scripts/server2-verification-metadata/` parts. The Overlord generated
+  assemble metadata on 2026-12-07 (server2 run
+  `72e347a0-4ea0-4420-88f7-5b88323b7733`; 334870 bytes, SHA-256
+  `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`),
+  identical to the existing shared parts. The Overlord then ran the strict
+  offline `assemble-debug` declaration on server2 (run
+  `94b75476-305e-4741-aaa4-046371d11fb0`; passed, build succeeded, test exit 0,
+  cleanup complete, disk floor not crossed). Gradle completed 40 tasks and
+  produced a 30189357-byte APK with SHA-256
+  `12ac7ca5f6377755da97eb218e6a38b3e44cb50c4e64b78bf1fccbc80b5df970`;
+  reported memory peak was 4577148928 of 8589934592 bytes. The `/tmp` peak was
+  1053306880 of 1073741824 bytes, leaving thin headroom. That measurement
+  includes the APK copy, which the Janus builder sends to a separate volume.
+  The Janus builder itself is still not installed, so nothing has run on it.
+- The returned debug APK uses a throwaway debug key generated for that run. It
+  is intended for a clean install or laptop re-signing. Installing over the
+  laptop-signed app is expected to require uninstalling it; this has not been
+  verified.
 - Emulator and instrumented tests belong on server2, and later on any server that can run them (Jean, 2026-12-05). server2 has no route for them yet (Akasha `6b13791fa7a7123e602a23ca`). Until it does, a targeted emulator check or named instrumented tests may run on this laptop, one emulator at a time, recorded in the change evidence. The full instrumented suite never runs on this laptop. This allowance ends when the server2 route exists.
 
 ### Decide before starting Gradle

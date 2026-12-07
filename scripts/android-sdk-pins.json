@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "index_url": "https://dl.google.com/android/repository/repository2-3.xml",
+    "read_date": "2026-12-07",
+    "index_sha256": "de8aaf2a6355ea5e120a5a975cbaad57097c1f630a67cd42ad927ca7972013f0"
+  },
+  "packages": [
+    {
+      "path": "platforms;android-36",
+      "revision": "2",
+      "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
+      "size_bytes": 65878410,
+      "sha1": "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576",
+      "sha256": "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+      "archive_root": "android-36",
+      "install_path": "platforms/android-36"
+    },
+    {
+      "path": "build-tools;36.0.0",
+      "revision": "36.0.0",
+      "url": "https://dl.google.com/android/repository/build-tools_r36_linux.zip",
+      "size_bytes": 63737259,
+      "sha1": "b0b6376977657e8ad9b969bacf4093601da2c6fb",
+      "sha256": "5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b",
+      "archive_root": "android-16",
+      "install_path": "build-tools/36.0.0"
+    }
+  ]
+}

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Build and return the debug APK inside the isolated Docker VM runner."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+
+SOURCE = Path('/opt/project')
+GRADLE = Path('/opt/gradle/bin/gradle')
+DEPENDENCY_CACHE = Path('/opt/gradle-ro-dependency-cache')
+ANDROID_HOME = Path('/opt/android-sdk')
+AAPT2 = Path('/opt/gradle-tools/aapt2')
+OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
+TMP_CAPACITY_BYTES = 1_073_741_824
+MAX_LOG_TAIL_BYTES = 64 * 1024
+
+
+def tmp_usage() -> tuple[int, int]:
+    stats = os.statvfs('/tmp')
+    capacity = stats.f_frsize * stats.f_blocks
+    return capacity, capacity - stats.f_frsize * stats.f_bfree
+
+
+def memory_peak() -> int | None:
+    candidates = (
+        Path('/sys/fs/cgroup/memory.peak'),
+        Path('/sys/fs/cgroup/memory/memory.max_usage_in_bytes'),
+    )
+    for path in candidates:
+        try:
+            value = path.read_text(encoding='ascii').strip()
+            if value.isdigit():
+                return int(value)
+        except OSError:
+            pass
+    return None
+
+
+def run_gradle(project: Path, gradle_home: Path) -> int:
+    environment = os.environ.copy()
+    environment.update({
+        'ANDROID_HOME': str(ANDROID_HOME),
+        'ANDROID_SDK_ROOT': str(ANDROID_HOME),
+        'ANDROID_USER_HOME': '/tmp/.android',
+        'GRADLE_USER_HOME': str(gradle_home),
+        'GRADLE_RO_DEP_CACHE': str(DEPENDENCY_CACHE),
+        'JAVA_HOME': '/opt/java/openjdk',
+    })
+    command = [
+        '/bin/sh', str(GRADLE), '--no-daemon', '--offline',
+        '--console=plain', '--max-workers=4', '--no-watch-fs',
+        '--dependency-verification=strict',
+        '-Pandroid.builder.sdkDownload=false',
+        f'-Pandroid.aapt2FromMavenOverride={AAPT2}',
+        ':app:assembleDebug',
+    ]
+    print(
+        'ASSEMBLE_COMMAND='
+        + json.dumps(command, separators=(',', ':')),
+        flush=True,
+    )
+    process = subprocess.Popen(
+        command, cwd=project, env=environment, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, bufsize=0,
+    )
+    if process.stdout is None:
+        process.kill()
+        process.wait()
+        raise RuntimeError('Gradle output pipe is unavailable')
+    tail = bytearray()
+    total = 0
+    while chunk := process.stdout.read(8192):
+        total += len(chunk)
+        tail.extend(chunk)
+        if len(tail) > MAX_LOG_TAIL_BYTES:
+            del tail[:len(tail) - MAX_LOG_TAIL_BYTES]
+    result = process.wait()
+    rendered = tail.decode('utf-8', errors='replace')
+    print(
+        f'ASSEMBLE_GRADLE_OUTPUT_TAIL_BEGIN total_bytes={total} '
+        f'shown_bytes={len(tail)}', flush=True,
+    )
+    sys.stdout.write(rendered)
+    if rendered and not rendered.endswith('\n'):
+        sys.stdout.write('\n')
+    print('ASSEMBLE_GRADLE_OUTPUT_TAIL_END', flush=True)
+    print(f'ASSEMBLE_GRADLE_EXIT_CODE={result}', flush=True)
+    return result
+
+
+def main() -> int:
+    capacity, initial = tmp_usage()
+    state = {'capacity': capacity, 'peak': initial}
+    finished = threading.Event()
+
+    def sample_tmp() -> None:
+        while not finished.is_set():
+            try:
+                observed_capacity, used = tmp_usage()
+                state['capacity'] = observed_capacity
+                state['peak'] = max(state['peak'], used)
+            except OSError:
+                pass
+            finished.wait(0.25)
+
+    sampler = threading.Thread(target=sample_tmp, daemon=True)
+    sampler.start()
+    exit_code = 1
+    try:
+        if capacity != TMP_CAPACITY_BYTES:
+            raise RuntimeError('runner /tmp capacity differs from 1 GiB')
+        if not GRADLE.is_file() or not ANDROID_HOME.is_dir():
+            raise RuntimeError('prepared Gradle or SDK input is missing')
+        if not DEPENDENCY_CACHE.is_dir() or not AAPT2.is_file():
+            raise RuntimeError('prepared offline dependencies are missing')
+        work_root = Path(tempfile.mkdtemp(prefix='assemble-', dir='/tmp'))
+        project = work_root / 'project'
+        shutil.copytree(
+            SOURCE, project,
+            ignore=shutil.ignore_patterns(
+                '.git', '.gradle', 'build', 'local.properties',
+            ),
+        )
+        gradle_home = work_root / 'gradle-home'
+        gradle_home.mkdir()
+        exit_code = run_gradle(project, gradle_home)
+        if exit_code != 0:
+            return exit_code
+        built = project / 'app/build/outputs/apk/debug/app-debug.apk'
+        if not built.is_file() or built.is_symlink():
+            raise RuntimeError('debug APK is missing')
+        OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(built, OUTPUT)
+        digest = hashlib.sha256()
+        size = 0
+        with OUTPUT.open('rb') as apk:
+            while chunk := apk.read(1024 * 1024):
+                digest.update(chunk)
+                size += len(chunk)
+        print(
+            f'ASSEMBLE_APK size_bytes={size} sha256={digest.hexdigest()}',
+            flush=True,
+        )
+        return 0
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(
+            'ASSEMBLE_ENTRY result=failed '
+            f'reason={type(error).__name__}', flush=True,
+        )
+        return 1
+    finally:
+        finished.set()
+        sampler.join(timeout=2)
+        final_capacity, final = tmp_usage()
+        state['peak'] = max(state['peak'], final)
+        measurement = {
+            'schema_version': 1,
+            'tmp_capacity_bytes': max(state['capacity'], final_capacity),
+            'tmp_initial_used_bytes': initial,
+            'tmp_peak_used_bytes': state['peak'],
+            'tmp_final_used_bytes': final,
+            'tmp_peak_remaining_bytes': (
+                max(state['capacity'], final_capacity) - state['peak']
+            ),
+            'tmp_final_remaining_bytes': final_capacity - final,
+        }
+        print(
+            'SERVER2_TMP_MEASUREMENTS='
+            + json.dumps(measurement, sort_keys=True, separators=(',', ':')),
+            flush=True,
+        )
+        peak = memory_peak()
+        if peak is not None:
+            print(f'ASSEMBLE_MEMORY_PEAK_BYTES={peak}', flush=True)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
