@@ -71,14 +71,13 @@ public class ChapterPrefetcher {
 
         String text = response.text.toString();
         String key = TtsJobClient.buildIdempotencyKey(nextLink, text, TtsJobClient.VOICE);
-        if (cacheManager.has(key)) {
-            JeanniusLogger.log(TAG, "N+1 already cached — skipping prefetch");
-            return;
-        }
+        AudioCacheManager.CacheSnapshot cachedSnapshot = cacheManager.snapshot(key);
 
         if (generation.get() != gen) return;
 
-        CompletableFuture<File> lookup = ttsClient.fetchPrerenderedAudio(text, nextLink);
+        CompletableFuture<File> lookup = cachedSnapshot != null
+                ? ttsClient.revalidateCachedAudio(nextLink, cachedSnapshot, false, null)
+                : ttsClient.fetchPrerenderedAudio(text, nextLink);
         synchronized (this) {
             if (generation.get() != gen) {
                 lookup.cancel(true);

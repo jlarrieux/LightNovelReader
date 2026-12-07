@@ -1,6 +1,7 @@
 package com.jeannius.lightnovelreader.tts;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -25,13 +26,19 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -51,6 +58,7 @@ public class ChapterPrefetcherTest {
     private TtsOfflineQueue offlineQueue;
     private AudioCacheManager cacheManager;
     private ChapterPrefetcher prefetcher;
+    private final List<TtsJobClient> extraClients = new ArrayList<>();
     private File filesDir;
     private File cacheDir;
     private File legacyQueueFile;
@@ -93,7 +101,17 @@ public class ChapterPrefetcherTest {
             client.cancelAll();
             client.shutdownOfflineQueue();
             shutdownExecutor("ioExecutor");
+            shutdownExecutor("playbackRevalidationExecutor");
             shutdownExecutor("pollExecutor");
+            shutdownExecutor("headerDeadlineExecutor");
+        }
+        for (TtsJobClient extraClient : extraClients) {
+            extraClient.cancelAll();
+            extraClient.shutdownOfflineQueue();
+            shutdownExecutor(extraClient, "ioExecutor");
+            shutdownExecutor(extraClient, "playbackRevalidationExecutor");
+            shutdownExecutor(extraClient, "pollExecutor");
+            shutdownExecutor(extraClient, "headerDeadlineExecutor");
         }
         if (server != null) server.shutdown();
     }
@@ -126,12 +144,15 @@ public class ChapterPrefetcherTest {
     }
 
     @Test
-    public void prefetchSkipsLookupWhenAudioIsAlreadyCached() throws Exception {
+    public void prefetchRevalidatesAlreadyCachedAudio() throws Exception {
         String chapterUrl = server.url("/chapter").toString();
         String html = chapterHtml("Cached chapter text");
+        byte[] cachedAudio = "cached".getBytes(StandardCharsets.UTF_8);
         server.enqueue(new MockResponse().setResponseCode(200)
                 .setHeader("Content-Type", "text/html")
                 .setBody(html));
+        server.enqueue(new MockResponse().setResponseCode(304)
+                .setHeader("ETag", strongEtag(cachedAudio)));
 
         String text = parseText(html);
         String key = TtsJobClient.buildIdempotencyKey(
@@ -146,10 +167,236 @@ public class ChapterPrefetcherTest {
         awaitPrefetch();
 
         RecordedRequest contentRequest = server.takeRequest(1, TimeUnit.SECONDS);
+        RecordedRequest audioRequest = server.takeRequest(1, TimeUnit.SECONDS);
         assertNotNull(contentRequest);
+        assertNotNull(audioRequest);
         assertEquals("GET", contentRequest.getMethod());
-        assertEquals(1, server.getRequestCount());
+        assertEquals("GET", audioRequest.getMethod());
+        assertTrue(audioRequest.getPath().startsWith(
+                "/api/tts/prerendered-audio?chapter_url="));
+        assertEquals(strongEtag(cachedAudio), audioRequest.getHeader("If-None-Match"));
+        assertEquals(2, server.getRequestCount());
+        assertArrayEquals(cachedAudio, Files.readAllBytes(
+                new File(cacheDir, key + ".opus").toPath()));
         assertFalse(legacyQueueFile.exists());
+    }
+
+    @Test
+    public void cached304KeepsEntryWithoutDownloadingBody() throws Exception {
+        String chapterUrl = server.url("/cached-304").toString();
+        String html = chapterHtml("Unchanged cached chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] cachedAudio = "legacy-prefetch-audio".getBytes(StandardCharsets.UTF_8);
+        File cachedFile = storeCache(key, cachedAudio);
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(new MockResponse().setResponseCode(304)
+                .setHeader("ETag", strongEtag(cachedAudio)));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        awaitPrefetch();
+
+        RecordedRequest content = server.takeRequest(1, TimeUnit.SECONDS);
+        RecordedRequest validation = server.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(content);
+        assertNotNull(validation);
+        assertNotNull(validation.getHeader("If-None-Match"));
+        assertEquals(2, server.getRequestCount());
+        assertArrayEquals(cachedAudio, Files.readAllBytes(cachedFile.toPath()));
+        assertEquals(cachedAudio.length, cacheManager.getTotalSize());
+    }
+
+    @Test
+    public void changedCachedAudioReplacesOnlyCurrentSnapshot() throws Exception {
+        String chapterUrl = server.url("/cached-changed").toString();
+        String html = chapterHtml("Changed cached chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] oldAudio = "old-cached-audio".getBytes(StandardCharsets.UTF_8);
+        byte[] newAudio = "new-server-audio".getBytes(StandardCharsets.UTF_8);
+        File cachedFile = storeCache(key, oldAudio);
+        File unrelated = storeCache("unrelated", "keep-me".getBytes(StandardCharsets.UTF_8));
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(audioResponse(newAudio));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        awaitPrefetch();
+
+        assertArrayEquals(newAudio, Files.readAllBytes(cachedFile.toPath()));
+        assertArrayEquals("keep-me".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(unrelated.toPath()));
+        assertEquals(newAudio.length + "keep-me".length(), cacheManager.getTotalSize());
+        assertEquals(2, server.getRequestCount());
+    }
+
+    @Test
+    public void failedCachedRevalidationRetainsEntry() throws Exception {
+        String chapterUrl = server.url("/cached-failure").toString();
+        String html = chapterHtml("Failed cached chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] oldAudio = "still-usable".getBytes(StandardCharsets.UTF_8);
+        File cachedFile = storeCache(key, oldAudio);
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(new MockResponse().setResponseCode(503).setBody("ignored body"));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        awaitPrefetch();
+
+        assertArrayEquals(oldAudio, Files.readAllBytes(cachedFile.toPath()));
+        assertTrue(cacheManager.has(key));
+        assertEquals(oldAudio.length, cacheManager.getTotalSize());
+    }
+
+    @Test
+    public void cancelledCachedRevalidationDoesNotCommit() throws Exception {
+        String chapterUrl = server.url("/cached-cancel").toString();
+        String html = chapterHtml("Cancelled cached chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] oldAudio = "old-cancel-audio".getBytes(StandardCharsets.UTF_8);
+        byte[] newAudio = "new-cancel-audio".getBytes(StandardCharsets.UTF_8);
+        File cachedFile = storeCache(key, oldAudio);
+        CountDownLatch beforeCommit = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
+        client.beforeCachedReplacementCommitForTesting = () -> {
+            beforeCommit.countDown();
+            await(allowCommit);
+        };
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(audioResponse(newAudio));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS));
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS));
+        assertTrue(beforeCommit.await(5, TimeUnit.SECONDS));
+        Future<?> task = activePrefetch();
+        prefetcher.cancelPrefetch();
+        allowCommit.countDown();
+        try {
+            task.get(5, TimeUnit.SECONDS);
+        } catch (CancellationException ignored) {
+            // Cancellation is the expected generation boundary.
+        }
+        awaitIoIdle(client);
+
+        assertArrayEquals(oldAudio, Files.readAllBytes(cachedFile.toPath()));
+        assertEquals(oldAudio.length, cacheManager.getTotalSize());
+        assertEquals(0, cachedTemps().length);
+    }
+
+    @Test
+    public void sameKeyPlayAndPrefetchRacePreservesLoadedFile() throws Exception {
+        String chapterUrl = server.url("/same-key-race").toString();
+        String html = chapterHtml("Same key race chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] oldAudio = "old-race-audio".getBytes(StandardCharsets.UTF_8);
+        byte[] prefetchAudio = "prefetch-race-audio".getBytes(StandardCharsets.UTF_8);
+        byte[] playAudio = "play-race-wins".getBytes(StandardCharsets.UTF_8);
+        File cachedFile = storeCache(key, oldAudio);
+        AudioCacheManager.CacheSnapshot captured = cacheManager.snapshot(key);
+        CountDownLatch prefetchAtCommit = new CountDownLatch(1);
+        CountDownLatch allowPrefetchCommit = new CountDownLatch(1);
+        client.beforeCachedReplacementCommitForTesting = () -> {
+            prefetchAtCommit.countDown();
+            await(allowPrefetchCommit);
+        };
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(audioResponse(prefetchAudio));
+        server.enqueue(audioResponse(playAudio));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS));
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS));
+        assertTrue(prefetchAtCommit.await(5, TimeUnit.SECONDS));
+
+        TtsJobClient playClient = new TtsJobClient(context, cacheManager);
+        extraClients.add(playClient);
+        setConnectivityState(playClient, TtsOfflineQueue.ConnectivityState.CONNECTED);
+        File played = playClient.revalidateCachedAudio(
+                chapterUrl, captured, true, null).get(5, TimeUnit.SECONDS);
+        assertArrayEquals(playAudio, Files.readAllBytes(played.toPath()));
+        assertNotNull(cacheManager.markLoaded(key));
+        allowPrefetchCommit.countDown();
+        awaitPrefetch();
+        shutdownExtraClient(playClient);
+
+        assertArrayEquals(playAudio, Files.readAllBytes(cachedFile.toPath()));
+        assertEquals(playAudio.length, cacheManager.getTotalSize());
+    }
+
+    @Test
+    public void prefetchLeavesLoadedKeyBytesUnchangedWhilePlayingOrPaused() throws Exception {
+        String chapterUrl = server.url("/loaded-prefetch").toString();
+        String html = chapterHtml("Loaded prefetch chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] oldAudio = "playing-or-paused-bytes".getBytes(StandardCharsets.UTF_8);
+        byte[] newAudio = "new-but-not-loaded".getBytes(StandardCharsets.UTF_8);
+        File cachedFile = storeCache(key, oldAudio);
+        assertNotNull(cacheManager.markLoaded(key));
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(audioResponse(newAudio));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        awaitPrefetch();
+
+        assertArrayEquals(oldAudio, Files.readAllBytes(cachedFile.toPath()));
+        assertTrue(cacheManager.isLoaded(key));
+        assertEquals(oldAudio.length, cacheManager.getTotalSize());
+    }
+
+    @Test
+    public void playAndPrefetchRefreshDoesNotDeleteOtherEntry() throws Exception {
+        String chapterUrl = server.url("/other-entry-race").toString();
+        String html = chapterHtml("Other entry race chapter");
+        String key = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(html), TtsJobClient.VOICE);
+        byte[] oldPrefetch = "old-prefetch-entry".getBytes(StandardCharsets.UTF_8);
+        byte[] newPrefetch = "new-prefetch-entry".getBytes(StandardCharsets.UTF_8);
+        byte[] oldPlay = "old-play-entry".getBytes(StandardCharsets.UTF_8);
+        byte[] newPlay = "new-play-entry".getBytes(StandardCharsets.UTF_8);
+        File prefetchFile = storeCache(key, oldPrefetch);
+        File playFile = storeCache("play-entry", oldPlay);
+        AudioCacheManager.CacheSnapshot playSnapshot = cacheManager.snapshot("play-entry");
+        CountDownLatch beforeCommit = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
+        client.beforeCachedReplacementCommitForTesting = () -> {
+            beforeCommit.countDown();
+            await(allowCommit);
+        };
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "text/html").setBody(html));
+        server.enqueue(audioResponse(newPrefetch));
+        server.enqueue(audioResponse(newPlay));
+
+        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS));
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS));
+        assertTrue(beforeCommit.await(5, TimeUnit.SECONDS));
+
+        TtsJobClient playClient = new TtsJobClient(context, cacheManager);
+        extraClients.add(playClient);
+        setConnectivityState(playClient, TtsOfflineQueue.ConnectivityState.CONNECTED);
+        File refreshedPlay = playClient.revalidateCachedAudio(
+                chapterUrl, playSnapshot, true, null).get(5, TimeUnit.SECONDS);
+        assertArrayEquals(newPlay, Files.readAllBytes(refreshedPlay.toPath()));
+        prefetcher.cancelPrefetch();
+        allowCommit.countDown();
+        awaitIoIdle(client);
+        shutdownExtraClient(playClient);
+
+        assertArrayEquals(oldPrefetch, Files.readAllBytes(prefetchFile.toPath()));
+        assertArrayEquals(newPlay, Files.readAllBytes(playFile.toPath()));
+        assertEquals(oldPrefetch.length + newPlay.length, cacheManager.getTotalSize());
+        assertEquals(0, cachedTemps().length);
     }
 
     @Test
@@ -261,6 +508,35 @@ public class ChapterPrefetcherTest {
                 .setBody(content);
     }
 
+    private MockResponse audioResponse(byte[] content) throws Exception {
+        return new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "audio/ogg")
+                .setHeader("ETag", strongEtag(content))
+                .setBody(new okio.Buffer().write(content));
+    }
+
+    private File storeCache(String key, byte[] audio) throws Exception {
+        File temp = File.createTempFile("cached-seed-", ".tmp", cacheDir);
+        try (FileOutputStream output = new FileOutputStream(temp)) {
+            output.write(audio);
+        }
+        cacheManager.storeAudio(key, temp);
+        return new File(cacheDir, key + ".opus");
+    }
+
+    private String strongEtag(byte[] bytes) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+        StringBuilder hex = new StringBuilder(digest.length * 2);
+        for (byte value : digest) hex.append(String.format("%02x", value & 0xff));
+        return "\"sha256-" + hex + "\"";
+    }
+
+    private File[] cachedTemps() {
+        File[] files = cacheDir.listFiles((directory, name) ->
+                name.startsWith("cached-") && name.endsWith(".tmp"));
+        return files != null ? files : new File[0];
+    }
+
     private void awaitPrefetch() throws Exception {
         activePrefetch().get(5, TimeUnit.SECONDS);
     }
@@ -272,9 +548,43 @@ public class ChapterPrefetcherTest {
     }
 
     private void setConnectivityState(TtsOfflineQueue.ConnectivityState state) throws Exception {
+        setConnectivityState(client, state);
+    }
+
+    private void setConnectivityState(TtsJobClient target,
+                                     TtsOfflineQueue.ConnectivityState state) throws Exception {
         Field field = TtsOfflineQueue.class.getDeclaredField("connectivityState");
         field.setAccessible(true);
-        field.set(offlineQueue, state);
+        field.set(target.getOfflineQueue(), state);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) {
+                throw new AssertionError("Timed out waiting for test latch");
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(error);
+        }
+    }
+
+    private void awaitIoIdle(TtsJobClient target) throws Exception {
+        Field field = TtsJobClient.class.getDeclaredField("ioExecutor");
+        field.setAccessible(true);
+        java.util.concurrent.ExecutorService executor =
+                (java.util.concurrent.ExecutorService) field.get(target);
+        executor.submit(() -> { }).get(5, TimeUnit.SECONDS);
+    }
+
+    private void shutdownExtraClient(TtsJobClient target) throws Exception {
+        target.cancelAll();
+        target.shutdownOfflineQueue();
+        shutdownExecutor(target, "ioExecutor");
+        shutdownExecutor(target, "playbackRevalidationExecutor");
+        shutdownExecutor(target, "pollExecutor");
+        shutdownExecutor(target, "headerDeadlineExecutor");
+        extraClients.remove(target);
     }
 
     private void assertNoJobSubmission() throws Exception {
@@ -290,9 +600,13 @@ public class ChapterPrefetcherTest {
     }
 
     private void shutdownExecutor(String fieldName) throws Exception {
+        shutdownExecutor(client, fieldName);
+    }
+
+    private void shutdownExecutor(TtsJobClient target, String fieldName) throws Exception {
         Field field = TtsJobClient.class.getDeclaredField(fieldName);
         field.setAccessible(true);
-        Object executor = field.get(client);
+        Object executor = field.get(target);
         if (executor instanceof java.util.concurrent.ExecutorService) {
             ((java.util.concurrent.ExecutorService) executor).shutdownNow();
         }

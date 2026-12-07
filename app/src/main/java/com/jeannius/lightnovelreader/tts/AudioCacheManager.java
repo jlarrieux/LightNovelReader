@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
+import androidx.annotation.VisibleForTesting;
+
 import com.jeannius.lightnovelreader.JeanniusLogger;
 
 import org.json.JSONException;
@@ -18,10 +20,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class AudioCacheManager implements ComponentCallbacks2 {
     private static final String TAG = "AudioCacheManager";
@@ -39,7 +43,34 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         }
     }
 
-    static final class CacheRevision {
+    public static final class CacheRevision {
+    }
+
+    public static final class CacheSnapshot {
+        public final String key;
+        public final File file;
+        public final long size;
+        public final long lastModified;
+        public final CacheRevision token;
+
+        CacheSnapshot(String key, File file, long size, long lastModified,
+                      CacheRevision token) {
+            this.key = key;
+            this.file = file;
+            this.size = size;
+            this.lastModified = lastModified;
+            this.token = token;
+        }
+    }
+
+    static final class ReplacementResult {
+        final boolean committed;
+        final CacheSnapshot snapshot;
+
+        ReplacementResult(boolean committed, CacheSnapshot snapshot) {
+            this.committed = committed;
+            this.snapshot = snapshot;
+        }
     }
 
     static final class StoredAudio {
@@ -56,6 +87,11 @@ public class AudioCacheManager implements ComponentCallbacks2 {
     private final LinkedHashMap<String, CacheEntry> entries = new LinkedHashMap<>();
     private final HashMap<String, Long> orphanSizes = new HashMap<>();
     private final HashMap<String, CacheRevision> revisions = new HashMap<>();
+    private String loadedKey;
+    @VisibleForTesting
+    volatile Runnable beforeEvictionDeleteForTesting;
+    @VisibleForTesting
+    volatile Runnable beforeReplacementRenameForTesting;
     private long totalSize = 0;
     private final long maxSize;
     private final File cacheDir;
@@ -70,41 +106,7 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         long configuredMax = prefs.getLong(PREF_KEY_MAX_SIZE, DEFAULT_MAX_SIZE);
         this.maxSize = configuredMax > 0 ? configuredMax : DEFAULT_MAX_SIZE;
 
-        Map<String, CacheEntry> loadedEntries = loadMetadata();
-
-        File[] files = cacheDir.listFiles((dir, name) -> name.endsWith(".opus") && !name.endsWith(".tmp"));
-
-        Map<String, File> fileMap = new HashMap<>();
-        if (files != null) {
-            for (File f : files) {
-                String key = f.getName().replace(".opus", "");
-                fileMap.put(key, f);
-            }
-        }
-
-        List<File> toDelete;
-        synchronized (metaLock) {
-            for (Map.Entry<String, CacheEntry> loaded : loadedEntries.entrySet()) {
-                String key = loaded.getKey();
-                File file = fileMap.remove(key);
-                if (file != null) {
-                    long actualSize = file.length();
-                    entries.put(key, new CacheEntry(actualSize, loaded.getValue().lastAccess));
-                    totalSize += actualSize;
-                }
-            }
-
-            for (Map.Entry<String, File> orphan : fileMap.entrySet()) {
-                long fileSize = orphan.getValue().length();
-                orphanSizes.put(orphan.getKey(), fileSize);
-                totalSize += fileSize;
-            }
-
-            toDelete = totalSize > maxSize ? evictToLimit() : new ArrayList<>();
-            persistMetadata();
-        }
-
-        deleteEvictionCandidates(toDelete);
+        initializeFromDisk();
 
         try {
             context.getApplicationContext().registerComponentCallbacks(this);
@@ -119,41 +121,40 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         this.metaFile = metaFile;
         this.maxSize = maxSize;
 
+        initializeFromDisk();
+    }
+
+    private void initializeFromDisk() {
         Map<String, CacheEntry> loadedEntries = loadMetadata();
-
-        File[] files = cacheDir.listFiles((dir, name) -> name.endsWith(".opus") && !name.endsWith(".tmp"));
-
+        File[] files = cacheDir.listFiles((dir, name) ->
+                name.endsWith(".opus") && !name.endsWith(".tmp"));
         Map<String, File> fileMap = new HashMap<>();
         if (files != null) {
-            for (File f : files) {
-                String key = f.getName().replace(".opus", "");
-                fileMap.put(key, f);
+            for (File file : files) {
+                String key = file.getName().substring(0, file.getName().length() - 5);
+                fileMap.put(key, file);
             }
         }
 
-        List<File> toDelete;
         synchronized (metaLock) {
             for (Map.Entry<String, CacheEntry> loaded : loadedEntries.entrySet()) {
                 String key = loaded.getKey();
                 File file = fileMap.remove(key);
-                if (file != null) {
-                    long actualSize = file.length();
-                    entries.put(key, new CacheEntry(actualSize, loaded.getValue().lastAccess));
-                    totalSize += actualSize;
-                }
+                if (file == null) continue;
+                long size = file.length();
+                entries.put(key, new CacheEntry(size, loaded.getValue().lastAccess));
+                revisions.put(key, new CacheRevision());
+                totalSize += size;
             }
-
             for (Map.Entry<String, File> orphan : fileMap.entrySet()) {
-                long fileSize = orphan.getValue().length();
-                orphanSizes.put(orphan.getKey(), fileSize);
-                totalSize += fileSize;
+                long size = orphan.getValue().length();
+                orphanSizes.put(orphan.getKey(), size);
+                revisions.put(orphan.getKey(), new CacheRevision());
+                totalSize += size;
             }
-
-            toDelete = totalSize > maxSize ? evictToLimit() : new ArrayList<>();
             persistMetadata();
         }
-
-        deleteEvictionCandidates(toDelete);
+        enforceSizeLimit();
     }
 
     public File storeAudio(String key, File tmpFile) throws IOException {
@@ -162,7 +163,11 @@ public class AudioCacheManager implements ComponentCallbacks2 {
 
     StoredAudio storeAudioWithRevision(String key, File tmpFile) throws IOException {
         File finalFile = new File(cacheDir, key + ".opus");
+        CacheRevision revision;
         synchronized (metaLock) {
+            if (key.equals(loadedKey)) {
+                throw new IOException("cannot replace audio loaded for playback");
+            }
             if (!tmpFile.renameTo(finalFile)) {
                 throw new IOException("rename failed: " + tmpFile.getName() + " -> " + finalFile.getName());
             }
@@ -179,20 +184,109 @@ public class AudioCacheManager implements ComponentCallbacks2 {
 
             totalSize += newSize;
             entries.put(key, new CacheEntry(newSize, System.currentTimeMillis()));
-            CacheRevision revision = new CacheRevision();
+            revision = new CacheRevision();
             revisions.put(key, revision);
-
-            List<File> toDelete = totalSize > maxSize ? evictToLimit() : new ArrayList<>();
-
             persistMetadata();
-            deleteEvictionCandidates(toDelete);
-            return new StoredAudio(finalFile, revision);
         }
+        enforceSizeLimit();
+        return new StoredAudio(finalFile, revision);
+    }
+
+    public CacheSnapshot snapshot(String key) {
+        if (!has(key)) return null;
+        synchronized (metaLock) {
+            return snapshotLocked(key);
+        }
+    }
+
+    boolean isCurrent(CacheSnapshot snapshot) {
+        if (snapshot == null) return false;
+        synchronized (metaLock) {
+            return sameSnapshot(snapshot, snapshotLocked(snapshot.key));
+        }
+    }
+
+    private CacheSnapshot snapshotLocked(String key) {
+        File file = new File(cacheDir, key + ".opus");
+        if (!file.isFile()) return null;
+        CacheRevision token = revisions.get(key);
+        if (token == null) {
+            token = new CacheRevision();
+            revisions.put(key, token);
+        }
+        return new CacheSnapshot(key, file, file.length(), file.lastModified(), token);
+    }
+
+    CacheSnapshot markLoaded(String key) {
+        if (!has(key)) return null;
+        synchronized (metaLock) {
+            CacheSnapshot current = snapshotLocked(key);
+            if (current == null) return null;
+            loadedKey = key;
+            return current;
+        }
+    }
+
+    void clearLoadedKey(String key) {
+        synchronized (metaLock) {
+            if (key == null || key.equals(loadedKey)) loadedKey = null;
+        }
+    }
+
+    boolean isLoaded(String key) {
+        synchronized (metaLock) {
+            return key != null && key.equals(loadedKey);
+        }
+    }
+
+    ReplacementResult replaceIfCurrent(CacheSnapshot snapshot, File verifiedTempFile)
+            throws IOException {
+        if (snapshot == null) throw new IllegalArgumentException("snapshot is required");
+        File expectedParent = cacheDir.getCanonicalFile();
+        if (!verifiedTempFile.isFile() ||
+                !verifiedTempFile.getCanonicalFile().getParentFile().equals(expectedParent)) {
+            throw new IOException("replacement must be a regular file in the cache directory");
+        }
+
+        synchronized (metaLock) {
+            CacheSnapshot current = snapshotLocked(snapshot.key);
+            if (!sameSnapshot(snapshot, current) || snapshot.key.equals(loadedKey)) {
+                return new ReplacementResult(false, current);
+            }
+
+            Runnable beforeRename = beforeReplacementRenameForTesting;
+            if (beforeRename != null) beforeRename.run();
+            File finalFile = new File(cacheDir, snapshot.key + ".opus");
+            if (!verifiedTempFile.renameTo(finalFile)) {
+                return new ReplacementResult(false, snapshotLocked(snapshot.key));
+            }
+
+            CacheEntry oldEntry = entries.get(snapshot.key);
+            Long oldOrphanSize = orphanSizes.remove(snapshot.key);
+            long oldSize = oldEntry != null ? oldEntry.size
+                    : oldOrphanSize != null ? oldOrphanSize : snapshot.size;
+            long newSize = finalFile.length();
+            totalSize = Math.max(0, totalSize - oldSize) + newSize;
+            entries.put(snapshot.key, new CacheEntry(newSize, System.currentTimeMillis()));
+            CacheRevision newToken = new CacheRevision();
+            revisions.put(snapshot.key, newToken);
+            persistMetadata();
+            CacheSnapshot replacement = snapshotLocked(snapshot.key);
+            return new ReplacementResult(true, replacement);
+        }
+    }
+
+    private static boolean sameSnapshot(CacheSnapshot expected, CacheSnapshot current) {
+        return current != null && expected.key.equals(current.key)
+                && expected.file.equals(current.file) && expected.size == current.size
+                && expected.lastModified == current.lastModified
+                && expected.token == current.token;
     }
 
     /** Removes one cached audio entry and keeps its file, accounting, and metadata in sync. */
     public boolean removeAudio(String key) throws IOException {
         synchronized (metaLock) {
+            if (key.equals(loadedKey)) return false;
             File audioFile = new File(cacheDir, key + ".opus");
             boolean fileExists = audioFile.exists();
             long fileSize = fileExists ? audioFile.length() : 0;
@@ -220,7 +314,7 @@ public class AudioCacheManager implements ComponentCallbacks2 {
 
     boolean removeAudioIfCurrent(String key, CacheRevision revision) throws IOException {
         synchronized (metaLock) {
-            if (revisions.get(key) != revision) return false;
+            if (revisions.get(key) != revision || key.equals(loadedKey)) return false;
             File audioFile = new File(cacheDir, key + ".opus");
             boolean fileExists = audioFile.exists();
             long fileSize = fileExists ? audioFile.length() : 0;
@@ -261,22 +355,22 @@ public class AudioCacheManager implements ComponentCallbacks2 {
                     totalSize -= orphanSize;
                     changed = true;
                 }
-                if (changed) {
-                    revisions.remove(key);
-                    persistMetadata();
-                }
+                boolean tokenChanged = revisions.remove(key) != null;
+                if (changed || tokenChanged) persistMetadata();
             }
             return false;
         }
 
         synchronized (metaLock) {
             if (entries.containsKey(key)) {
+                revisions.computeIfAbsent(key, ignored -> new CacheRevision());
                 return true;
             }
 
             if (orphanSizes.containsKey(key)) {
                 long size = orphanSizes.remove(key);
                 entries.put(key, new CacheEntry(size, System.currentTimeMillis()));
+                revisions.computeIfAbsent(key, ignored -> new CacheRevision());
                 persistMetadata();
                 return true;
             }
@@ -284,6 +378,7 @@ public class AudioCacheManager implements ComponentCallbacks2 {
             long actualSize = file.length();
             totalSize += actualSize;
             entries.put(key, new CacheEntry(actualSize, System.currentTimeMillis()));
+            revisions.put(key, new CacheRevision());
             persistMetadata();
             return true;
         }
@@ -298,81 +393,104 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         }
     }
 
-    List<File> evictToLimit() {
-        List<File> candidates = new ArrayList<>();
+    private static final class EvictionCandidate {
+        final String key;
+        final CacheRevision token;
 
-        Iterator<Map.Entry<String, Long>> orphanIt = orphanSizes.entrySet().iterator();
-        while (orphanIt.hasNext() && totalSize > maxSize) {
-            Map.Entry<String, Long> orphan = orphanIt.next();
-            candidates.add(new File(cacheDir, orphan.getKey() + ".opus"));
-            revisions.remove(orphan.getKey());
-            totalSize -= orphan.getValue();
-            orphanIt.remove();
+        EvictionCandidate(String key, CacheRevision token) {
+            this.key = key;
+            this.token = token;
         }
-
-        if (totalSize > maxSize) {
-            List<Map.Entry<String, CacheEntry>> sorted = new ArrayList<>(entries.entrySet());
-            sorted.sort((a, b) -> Long.compare(a.getValue().lastAccess, b.getValue().lastAccess));
-
-            for (Map.Entry<String, CacheEntry> e : sorted) {
-                if (totalSize <= maxSize) break;
-                candidates.add(new File(cacheDir, e.getKey() + ".opus"));
-                revisions.remove(e.getKey());
-                totalSize -= e.getValue().size;
-                entries.remove(e.getKey());
-            }
-        }
-
-        return candidates;
     }
 
-    List<File> evictByCount(int count) {
-        List<File> candidates = new ArrayList<>();
-        int evicted = 0;
+    private void enforceSizeLimit() {
+        evict(true, 0);
+    }
 
-        Iterator<Map.Entry<String, Long>> orphanIt = orphanSizes.entrySet().iterator();
-        while (orphanIt.hasNext() && evicted < count) {
-            Map.Entry<String, Long> orphan = orphanIt.next();
-            candidates.add(new File(cacheDir, orphan.getKey() + ".opus"));
-            revisions.remove(orphan.getKey());
-            totalSize -= orphan.getValue();
-            orphanIt.remove();
-            evicted++;
-        }
+    private void evictByCount(int count) {
+        evict(false, count);
+    }
 
-        if (evicted < count) {
-            List<Map.Entry<String, CacheEntry>> sorted = new ArrayList<>(entries.entrySet());
-            sorted.sort((a, b) -> Long.compare(a.getValue().lastAccess, b.getValue().lastAccess));
+    private void evict(boolean untilUnderLimit, int count) {
+        Set<String> attemptedKeys = new HashSet<>();
+        int deletedCount = 0;
+        while (true) {
+            EvictionCandidate candidate;
+            synchronized (metaLock) {
+                if (untilUnderLimit ? totalSize <= maxSize : deletedCount >= count) return;
+                candidate = nextEvictionCandidateLocked(attemptedKeys);
+            }
+            if (candidate == null) return;
+            attemptedKeys.add(candidate.key);
 
-            for (Map.Entry<String, CacheEntry> e : sorted) {
-                if (evicted >= count) break;
-                candidates.add(new File(cacheDir, e.getKey() + ".opus"));
-                revisions.remove(e.getKey());
-                totalSize -= e.getValue().size;
-                entries.remove(e.getKey());
-                evicted++;
+            Runnable beforeDelete = beforeEvictionDeleteForTesting;
+            if (beforeDelete != null) beforeDelete.run();
+
+            synchronized (metaLock) {
+                if (revisions.get(candidate.key) != candidate.token
+                        || candidate.key.equals(loadedKey)) {
+                    continue;
+                }
+                File file = new File(cacheDir, candidate.key + ".opus");
+                if (!file.exists()) {
+                    removeMissingEntryLocked(candidate.key);
+                    continue;
+                }
+                if (!file.delete() && file.exists()) {
+                    JeanniusLogger.log(TAG, "Eviction delete failed: " + file.getName());
+                    continue;
+                }
+                CacheEntry entry = entries.remove(candidate.key);
+                Long orphanSize = orphanSizes.remove(candidate.key);
+                long removedSize = entry != null ? entry.size
+                        : orphanSize != null ? orphanSize : 0;
+                totalSize = Math.max(0, totalSize - removedSize);
+                revisions.remove(candidate.key);
+                persistMetadata();
+                deletedCount++;
             }
         }
+    }
 
-        return candidates;
+    private EvictionCandidate nextEvictionCandidateLocked(Set<String> attemptedKeys) {
+        for (String key : orphanSizes.keySet()) {
+            if (!attemptedKeys.contains(key)) {
+                return new EvictionCandidate(key,
+                        revisions.computeIfAbsent(key, ignored -> new CacheRevision()));
+            }
+        }
+        List<Map.Entry<String, CacheEntry>> sorted = new ArrayList<>(entries.entrySet());
+        sorted.sort((a, b) -> Long.compare(a.getValue().lastAccess, b.getValue().lastAccess));
+        for (Map.Entry<String, CacheEntry> entry : sorted) {
+            String key = entry.getKey();
+            if (!attemptedKeys.contains(key)) {
+                return new EvictionCandidate(key,
+                        revisions.computeIfAbsent(key, ignored -> new CacheRevision()));
+            }
+        }
+        return null;
+    }
+
+    private void removeMissingEntryLocked(String key) {
+        CacheEntry entry = entries.remove(key);
+        Long orphanSize = orphanSizes.remove(key);
+        if (entry != null) totalSize = Math.max(0, totalSize - entry.size);
+        else if (orphanSize != null) totalSize = Math.max(0, totalSize - orphanSize);
+        revisions.remove(key);
+        persistMetadata();
     }
 
     @Override
     public void onTrimMemory(int level) {
         if (level < TRIM_MEMORY_RUNNING_LOW) return;
 
-        List<File> toDelete;
+        int toDelete;
         synchronized (metaLock) {
             int trackedCount = (int) Math.ceil(entries.size() * 0.25);
             if (trackedCount == 0 && !entries.isEmpty()) trackedCount = 1;
-            int total = orphanSizes.size() + trackedCount;
-            if (total == 0) return;
-
-            toDelete = evictByCount(total);
-            persistMetadata();
+            toDelete = orphanSizes.size() + trackedCount;
         }
-
-        deleteEvictionCandidates(toDelete);
+        if (toDelete > 0) evictByCount(toDelete);
     }
 
     @Override
@@ -381,14 +499,6 @@ public class AudioCacheManager implements ComponentCallbacks2 {
 
     @Override
     public void onLowMemory() {
-    }
-
-    private void deleteEvictionCandidates(List<File> files) {
-        for (File f : files) {
-            if (!f.delete() && f.exists()) {
-                JeanniusLogger.log(TAG, "Eviction delete failed: " + f.getName());
-            }
-        }
     }
 
     // --- Metadata persistence ---

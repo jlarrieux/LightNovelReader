@@ -210,6 +210,7 @@ public class TtsPlaybackService extends Service {
     public void onDestroy() {
         handler.removeCallbacks(progressUpdateRunnable);
         handler.removeCallbacks(timedSleepRunnable);
+        clearCurrentMediaItem();
         if (notificationControllerFuture != null) {
             MediaController.releaseFuture(notificationControllerFuture);
             notificationControllerFuture = null;
@@ -268,20 +269,15 @@ public class TtsPlaybackService extends Service {
             return;
         }
 
-        File cacheDir = audioCacheManager.getCacheDir();
-        File audioFile = new File(cacheDir, cacheKey + ".opus");
-        if (!audioFile.exists()) {
-            Log.w(TAG, "play() file not found: " + audioFile.getAbsolutePath());
+        clearCurrentMediaItem();
+        AudioCacheManager.CacheSnapshot snapshot = audioCacheManager.markLoaded(cacheKey);
+        if (snapshot == null) {
+            Log.w(TAG, "play() cache entry is no longer available");
             transitionToStopped();
             return;
         }
-
+        File audioFile = snapshot.file;
         audioCacheManager.touchAccess(cacheKey);
-
-        if (playbackState == TtsPlaybackState.PLAYING || playbackState == TtsPlaybackState.PAUSED
-                || playbackState == TtsPlaybackState.BUFFERING) {
-            player.stop();
-        }
 
         currentChapterUrl = chapterUrl;
         currentCacheKey = cacheKey;
@@ -312,10 +308,22 @@ public class TtsPlaybackService extends Service {
     public void stop() {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
-        if (player != null) {
-            player.stop();
-        }
+        clearCurrentMediaItem();
         transitionToStopped();
+    }
+
+    /** Releases a loaded file before a verified cached replacement changes its path. */
+    public boolean releaseLoadedAudioForReplacement(String cacheKey) {
+        if (cacheKey == null || !cacheKey.equals(currentCacheKey)) return false;
+        handler.removeCallbacks(progressUpdateRunnable);
+        handler.removeCallbacks(timedSleepRunnable);
+        isSleepTimerEndOfChapter = false;
+        clearCurrentMediaItem();
+        currentChapterUrl = null;
+        currentCacheKey = null;
+        fireStateChanged(TtsPlaybackState.STOPPED, null);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        return true;
     }
 
     public void setSpeed(float speed) {
@@ -416,6 +424,7 @@ public class TtsPlaybackService extends Service {
     // ---- Internal ----
 
     private void transitionToStopped() {
+        clearCurrentMediaItem();
         playbackState = TtsPlaybackState.STOPPED;
         currentChapterUrl = null;
         currentCacheKey = null;
@@ -423,6 +432,15 @@ public class TtsPlaybackService extends Service {
         fireStateChanged(TtsPlaybackState.STOPPED, null);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    private void clearCurrentMediaItem() {
+        String loadedKey = currentCacheKey;
+        if (player != null) {
+            player.stop();
+            player.clearMediaItems();
+        }
+        if (audioCacheManager != null) audioCacheManager.clearLoadedKey(loadedKey);
     }
 
     private void handleChapterCompletion() {

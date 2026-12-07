@@ -12,7 +12,9 @@ import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 public class AudioCacheManagerTest {
 
@@ -525,6 +527,193 @@ public class AudioCacheManagerTest {
 
         mgr.onTrimMemory(10);
         assertEquals(3, mgr.getEntryCount());
+    }
+
+    @Test
+    public void startupAndSuccessfulWritesUseFreshGenerationTokens() throws Exception {
+        createAudioFile("legacy", 4);
+        AudioCacheManager firstManager = new AudioCacheManager(cacheDir, metaFile, 1024);
+        AudioCacheManager.CacheSnapshot discovered = firstManager.snapshot("legacy");
+        assertNotNull(discovered.token);
+        assertEquals(4, discovered.size);
+        assertEquals(discovered.token, firstManager.snapshot("legacy").token);
+
+        AudioCacheManager.StoredAudio stored = firstManager.storeAudioWithRevision(
+                "legacy", writeTempAudio("replacement"));
+        AudioCacheManager.CacheSnapshot replaced = firstManager.snapshot("legacy");
+        assertNotSame(discovered.token, replaced.token);
+        assertEquals(stored.revision, replaced.token);
+
+        AudioCacheManager restarted = new AudioCacheManager(cacheDir, metaFile, 1024);
+        assertNotSame(replaced.token, restarted.snapshot("legacy").token);
+    }
+
+    @Test
+    public void removedOrEvictedKeysCannotReuseGenerationTokens() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("first"));
+        AudioCacheManager.CacheRevision first = mgr.snapshot("key").token;
+        assertTrue(mgr.removeAudio("key"));
+
+        mgr.storeAudio("key", writeTempAudio("after-remove"));
+        AudioCacheManager.CacheRevision afterRemove = mgr.snapshot("key").token;
+        assertNotSame(first, afterRemove);
+        mgr.onTrimMemory(10);
+        assertFalse(mgr.has("key"));
+
+        mgr.storeAudio("key", writeTempAudio("after-eviction"));
+        assertNotSame(afterRemove, mgr.snapshot("key").token);
+    }
+
+    @Test
+    public void replacementRequiresMatchingTokenAndFileFacts() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("original"));
+        AudioCacheManager.CacheSnapshot captured = mgr.snapshot("key");
+        Files.write(captured.file.toPath(), "external-change".getBytes(StandardCharsets.UTF_8));
+        assertTrue(captured.file.setLastModified(captured.lastModified + 5000));
+
+        AudioCacheManager.ReplacementResult stale = mgr.replaceIfCurrent(
+                captured, writeTempAudio("must-not-replace"));
+
+        assertFalse(stale.committed);
+        assertNotNull(stale.snapshot);
+        assertArrayEquals("external-change".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(captured.file.toPath()));
+
+        AudioCacheManager.CacheSnapshot current = mgr.snapshot("key");
+        File temp = writeTempAudio("new-valid-audio");
+        AudioCacheManager.ReplacementResult committed = mgr.replaceIfCurrent(current, temp);
+        assertTrue(committed.committed);
+        assertArrayEquals("new-valid-audio".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(captured.file.toPath()));
+    }
+
+    @Test
+    public void replacementUpdatesMetadataOnlyAfterAtomicRename() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("old"));
+        AudioCacheManager.CacheSnapshot captured = mgr.snapshot("key");
+        long previousSize = mgr.getTotalSize();
+        File replacement = writeTempAudio("new replacement audio");
+        mgr.beforeReplacementRenameForTesting = () -> {
+            try {
+                assertArrayEquals("old".getBytes(StandardCharsets.UTF_8),
+                        Files.readAllBytes(captured.file.toPath()));
+                assertEquals(previousSize, mgr.getTotalSize());
+            } catch (IOException error) {
+                throw new AssertionError(error);
+            }
+        };
+
+        AudioCacheManager.ReplacementResult result = mgr.replaceIfCurrent(captured, replacement);
+
+        assertTrue(result.committed);
+        assertFalse(replacement.exists());
+        assertArrayEquals("new replacement audio".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(captured.file.toPath()));
+        assertEquals("new replacement audio".length(), mgr.getTotalSize());
+        assertNotSame(captured.token, result.snapshot.token);
+    }
+
+    @Test
+    public void evictionRechecksLoadedKeyImmediatelyBeforeDelete() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("loaded", writeTempAudio("loaded-bytes"));
+        AudioCacheManager.CacheSnapshot before = mgr.snapshot("loaded");
+        mgr.beforeEvictionDeleteForTesting = () -> assertNotNull(mgr.markLoaded("loaded"));
+
+        mgr.onTrimMemory(10);
+
+        assertTrue(before.file.exists());
+        assertEquals(before.token, mgr.snapshot("loaded").token);
+        assertEquals(before.size, mgr.getTotalSize());
+        assertEquals(1, mgr.getEntryCount());
+    }
+
+    @Test
+    public void evictionSkipsCandidateAfterGenerationChanges() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("candidate", writeTempAudio("old-candidate"));
+        mgr.storeAudio("other", writeTempAudio("other-entry"));
+        File candidateFile = new File(cacheDir, "candidate.opus");
+        mgr.beforeEvictionDeleteForTesting = () -> {
+            try {
+                mgr.beforeEvictionDeleteForTesting = null;
+                mgr.storeAudio("candidate", writeTempAudio("replacement-candidate"));
+            } catch (IOException error) {
+                throw new AssertionError(error);
+            }
+        };
+
+        mgr.onTrimMemory(10);
+
+        assertTrue(candidateFile.exists());
+        assertArrayEquals("replacement-candidate".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(candidateFile.toPath()));
+        assertFalse(new File(cacheDir, "other.opus").exists());
+    }
+
+    @Test
+    public void loadedKeySerializesReplacementWithPlaybackInstall() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("old"));
+        AudioCacheManager.CacheSnapshot captured = mgr.snapshot("key");
+        CountDownLatch renameReached = new CountDownLatch(1);
+        CountDownLatch allowRename = new CountDownLatch(1);
+        mgr.beforeReplacementRenameForTesting = () -> {
+            renameReached.countDown();
+            try {
+                assertTrue(allowRename.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(error);
+            }
+        };
+        final AudioCacheManager.ReplacementResult[] replacement =
+                new AudioCacheManager.ReplacementResult[1];
+        final AudioCacheManager.CacheSnapshot[] installed =
+                new AudioCacheManager.CacheSnapshot[1];
+        Thread replaceThread = new Thread(() -> {
+            try {
+                replacement[0] = mgr.replaceIfCurrent(captured, writeTempAudio("new"));
+            } catch (IOException error) {
+                throw new AssertionError(error);
+            }
+        });
+        replaceThread.start();
+        assertTrue(renameReached.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        Thread installThread = new Thread(() -> installed[0] = mgr.markLoaded("key"));
+        installThread.start();
+        allowRename.countDown();
+        replaceThread.join(5000);
+        installThread.join(5000);
+
+        assertFalse(replaceThread.isAlive());
+        assertFalse(installThread.isAlive());
+        assertTrue(replacement[0].committed);
+        assertNotNull(installed[0]);
+        assertEquals(replacement[0].snapshot.token, installed[0].token);
+        assertArrayEquals("new".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(installed[0].file.toPath()));
+    }
+
+    @Test
+    public void removeLoadedKeyIsRefusedThenSucceedsAfterRelease() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("audio"));
+        AudioCacheManager.CacheSnapshot loaded = mgr.markLoaded("key");
+
+        assertFalse(mgr.removeAudio("key"));
+        assertFalse(mgr.removeAudioIfCurrent("key", loaded.token));
+        assertTrue(loaded.file.exists());
+        assertEquals(loaded.token, mgr.snapshot("key").token);
+        assertEquals(loaded.size, mgr.getTotalSize());
+
+        mgr.clearLoadedKey("key");
+        assertTrue(mgr.removeAudio("key"));
+        assertFalse(loaded.file.exists());
+        assertNull(mgr.snapshot("key"));
     }
 
     // ============================================================

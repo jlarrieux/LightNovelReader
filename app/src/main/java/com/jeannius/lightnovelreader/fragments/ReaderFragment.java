@@ -48,6 +48,7 @@ import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.jeannius.lightnovelreader.tts.AudioCacheManager;
+import com.jeannius.lightnovelreader.tts.CachedPlaybackCoordinator;
 import com.jeannius.lightnovelreader.tts.TtsJobClient;
 import com.jeannius.lightnovelreader.tts.ChapterPrefetcher;
 import com.jeannius.lightnovelreader.tts.TtsOfflineQueue;
@@ -71,6 +72,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 public class ReaderFragment extends Fragment {
     
@@ -133,6 +135,9 @@ public class ReaderFragment extends Fragment {
     private ProgressBar playbackProgress;
     private TextView awaitingText;
     private Float pendingPickerSpeed = null;
+    private final CachedPlaybackCoordinator cachedPlaybackCoordinator =
+            new CachedPlaybackCoordinator();
+    private CompletableFuture<File> cachedPlayFuture;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -415,6 +420,7 @@ public class ReaderFragment extends Fragment {
     }
     
     private void loadNovelContent() {
+        cancelCachedPlayCheck();
         String url = urlEditText.getText().toString();
         if (url.isEmpty()) {
             launchTtsAfterLoad = false;
@@ -541,8 +547,10 @@ public class ReaderFragment extends Fragment {
                 String cacheKey = TtsJobClient.buildIdempotencyKey(chapterUrl, text, TtsJobClient.VOICE);
                 AudioCacheManager cacheManager = client.getAudioCacheManager();
 
-                if (cacheManager.has(cacheKey)) {
-                    playOrDeferUntilServiceBound(chapterUrl, cacheKey);
+                cancelCachedPlayCheck();
+                AudioCacheManager.CacheSnapshot cachedSnapshot = cacheManager.snapshot(cacheKey);
+                if (cachedSnapshot != null) {
+                    startCachedPlayRevalidation(client, cachedSnapshot, chapterUrl, cacheKey);
                     return;
                 }
 
@@ -581,6 +589,65 @@ public class ReaderFragment extends Fragment {
             }
         };
         ttsProviderManager.resolveProvider(requireContext(), callback);
+    }
+
+    private void startCachedPlayRevalidation(TtsJobClient client,
+                                             AudioCacheManager.CacheSnapshot snapshot,
+                                             String chapterUrl, String cacheKey) {
+        CachedPlaybackCoordinator.Request request =
+                cachedPlaybackCoordinator.begin(chapterUrl, cacheKey);
+        loadingText.setText("Checking cached audio...");
+        loadingLayout.setVisibility(View.VISIBLE);
+        Executor mainExecutor = androidx.core.content.ContextCompat
+                .getMainExecutor(requireContext());
+        TtsJobClient.CachedReplacementGate replacementGate = (key, stillActive) -> {
+            CompletableFuture<Void> released = new CompletableFuture<>();
+            mainExecutor.execute(() -> {
+                if (stillActive.getAsBoolean() && cachedPlaybackCoordinator.isCurrent(request)
+                        && isAdded() && serviceBound && playbackService != null) {
+                    playbackService.releaseLoadedAudioForReplacement(key);
+                }
+                released.complete(null);
+            });
+            return released;
+        };
+        CompletableFuture<File> future = client.revalidateCachedAudio(
+                chapterUrl, snapshot, true, replacementGate);
+        cachedPlayFuture = future;
+        future.whenCompleteAsync((file, error) -> {
+            if (!isAdded() || !cachedPlaybackCoordinator.isCurrent(request)) return;
+            if (!cachedPlaybackCoordinator.finish(request)) return;
+            cachedPlayFuture = null;
+            loadingLayout.setVisibility(View.GONE);
+            if (error == null && file != null) {
+                CachedPlaybackCoordinator.installFromStart(file,
+                        (selectedFile, startPositionMs) ->
+                                playOrDeferUntilServiceBound(chapterUrl, cacheKey));
+                return;
+            }
+            Throwable cause = error != null && error.getCause() != null
+                    ? error.getCause() : error;
+            if (cause instanceof CancellationException) return;
+            if (cause instanceof TtsJobClient.TtsNotReadyException) {
+                toastUser("not ready yet");
+            } else if (cause != null) {
+                ttsProviderManager.suggestFallback(requireContext(), cause.getMessage(),
+                        new TtsProviderManager.ProviderCallback() {
+                            @Override public void onS1MiniSelected() {}
+                            @Override public void onVoiceAloudSelected() { launchTtsApp(); }
+                        });
+            }
+        }, mainExecutor);
+    }
+
+    private void cancelCachedPlayCheck() {
+        boolean ownsCheckingIndicator = cachedPlaybackCoordinator.invalidate();
+        CompletableFuture<File> future = cachedPlayFuture;
+        cachedPlayFuture = null;
+        if (future != null) future.cancel(true);
+        if (ownsCheckingIndicator && loadingLayout != null) {
+            loadingLayout.setVisibility(View.GONE);
+        }
     }
 
     private void updateTtsStatusDisplay(TtsOfflineQueue.TtsUiState state) {
@@ -634,6 +701,9 @@ public class ReaderFragment extends Fragment {
     }
     
     private void executeNext() {
+        cancelCachedPlayCheck();
+        pendingPlaybackChapterUrl = null;
+        pendingPlaybackCacheKey = null;
         if (nextLink == null || nextLink.length() == 0) {
             toastUser("No next link");
         } else {
@@ -649,6 +719,9 @@ public class ReaderFragment extends Fragment {
     }
 
     private void executePrevious() {
+        cancelCachedPlayCheck();
+        pendingPlaybackChapterUrl = null;
+        pendingPlaybackCacheKey = null;
         if (previousLink == null || previousLink.length() == 0) {
             toastUser("No previous link");
         } else {
@@ -979,6 +1052,7 @@ public class ReaderFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        cancelCachedPlayCheck();
         pendingPlaybackChapterUrl = null;
         pendingPlaybackCacheKey = null;
         if (prefetcher != null) {

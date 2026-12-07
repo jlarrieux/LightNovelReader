@@ -36,6 +36,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 import androidx.annotation.VisibleForTesting;
 
@@ -51,18 +55,23 @@ public class TtsJobClient {
     private static final int PENDING_CANCEL_MAX_ATTEMPTS = 3;
     private static final int MAX_CACHE_DIRECTORY_ENTRIES_TO_INSPECT = 512;
     private static final int MAX_STALE_TEMP_FILES_TO_DELETE = 128;
+    static final long PLAYBACK_HEADER_BUDGET_NANOS = TimeUnit.SECONDS.toNanos(3);
     public static final String VOICE = "male";
 
     private static TtsJobClient instance;
     private static final Set<String> CLEANED_TEMP_DIRECTORIES = new HashSet<>();
     private final OkHttpClient httpClient;
     private final ScheduledExecutorService pollExecutor;
+    private final ScheduledExecutorService headerDeadlineExecutor;
     private final ExecutorService ioExecutor;
+    private final ExecutorService playbackRevalidationExecutor;
     private final TtsServerConfig serverConfig;
     private final File cacheDir;
     private final File pendingCancelsFile;
     private final TtsOfflineQueue offlineQueue;
     private final AudioCacheManager audioCacheManager;
+    private final LongSupplier monotonicClock;
+    private final DeadlineScheduler deadlineScheduler;
     private final CopyOnWriteArrayList<CompletableFuture<?>> activeFutures = new CopyOnWriteArrayList<>();
 
     @VisibleForTesting
@@ -71,31 +80,60 @@ public class TtsJobClient {
     @VisibleForTesting
     volatile Runnable afterPrerenderCacheCommitForTesting;
 
+    @VisibleForTesting
+    volatile Runnable beforeCachedReplacementCommitForTesting;
+
+    @VisibleForTesting
+    volatile Runnable afterCachedResponseHeadersForTesting;
+
+    @VisibleForTesting
+    volatile Runnable afterCachedReplacementCommitForTesting;
+
+    @VisibleForTesting
+    volatile String lastCachedRevalidationOutcomeForTesting;
+
+    interface DeadlineHandle {
+        void cancel();
+    }
+
+    interface DeadlineScheduler {
+        DeadlineHandle schedule(Runnable deadline, long delayNanos);
+    }
+
+    public interface CachedReplacementGate {
+        CompletableFuture<Void> beforeReplacement(String key, BooleanSupplier stillActive);
+    }
+
     private TtsJobClient(Context context) {
-        this.httpClient = URLHandler.getClient();
-        this.pollExecutor = Executors.newScheduledThreadPool(2);
-        this.ioExecutor = Executors.newSingleThreadExecutor();
-        this.serverConfig = TtsServerConfig.getInstance(context);
-        this.cacheDir = new File(context.getCacheDir(), "tts_audio");
-        this.cacheDir.mkdirs();
-        cleanupStaleTemporaryFilesOnce(this.cacheDir);
-        this.pendingCancelsFile = new File(context.getCacheDir(), PENDING_CANCELS_FILE);
-        this.audioCacheManager = new AudioCacheManager(context);
-        this.offlineQueue = new TtsOfflineQueue(context, pollExecutor, httpClient, audioCacheManager);
-        reconcilePendingCancels();
+        this(context, new AudioCacheManager(context), URLHandler.getClient(),
+                System::nanoTime, null);
     }
 
     // Package-private constructor for test injection
     TtsJobClient(Context context, AudioCacheManager audioCacheManager) {
-        this.httpClient = URLHandler.getClient();
+        this(context, audioCacheManager, URLHandler.getClient(), System::nanoTime, null);
+    }
+
+    TtsJobClient(Context context, AudioCacheManager audioCacheManager, OkHttpClient httpClient,
+                 LongSupplier monotonicClock, DeadlineScheduler deadlineScheduler) {
+        this.httpClient = httpClient;
         this.pollExecutor = Executors.newScheduledThreadPool(2);
+        this.headerDeadlineExecutor = Executors.newSingleThreadScheduledExecutor();
         this.ioExecutor = Executors.newSingleThreadExecutor();
+        this.playbackRevalidationExecutor = Executors.newSingleThreadExecutor();
         this.serverConfig = TtsServerConfig.getInstance(context);
         this.cacheDir = new File(context.getCacheDir(), "tts_audio");
         this.cacheDir.mkdirs();
         cleanupStaleTemporaryFilesOnce(this.cacheDir);
         this.pendingCancelsFile = new File(context.getCacheDir(), PENDING_CANCELS_FILE);
         this.audioCacheManager = audioCacheManager;
+        this.monotonicClock = monotonicClock;
+        this.deadlineScheduler = deadlineScheduler != null ? deadlineScheduler
+                : (deadline, delayNanos) -> {
+                    ScheduledFuture<?> scheduled = headerDeadlineExecutor.schedule(
+                            deadline, Math.max(0L, delayNanos), TimeUnit.NANOSECONDS);
+                    return () -> scheduled.cancel(false);
+                };
         this.offlineQueue = new TtsOfflineQueue(context, pollExecutor, httpClient, audioCacheManager);
         reconcilePendingCancels();
     }
@@ -162,7 +200,8 @@ public class TtsJobClient {
     }
 
     private static boolean isOwnedTemporaryFileName(String name) {
-        if ((name.startsWith("prerender-") || name.startsWith("reconcile-")) &&
+        if ((name.startsWith("prerender-") || name.startsWith("cached-")
+                || name.startsWith("reconcile-")) &&
                 name.endsWith(".tmp")) {
             return true;
         }
@@ -221,6 +260,329 @@ public class TtsJobClient {
 
         runPrerenderLookup(chapterUrl, idempotencyKey, future);
         return future;
+    }
+
+    public CompletableFuture<File> revalidateCachedAudio(String chapterUrl,
+                                                         AudioCacheManager.CacheSnapshot snapshot,
+                                                         boolean playback,
+                                                         CachedReplacementGate replacementGate) {
+        RevalidationFuture future = new RevalidationFuture();
+        future.startedAtNanos = monotonicClock.getAsLong();
+        trackFuture(future);
+        if (snapshot == null) {
+            completeRevalidationNotReady(future, "not_ready");
+            return future;
+        }
+        if (offlineQueue.getConnectivityState() !=
+                TtsOfflineQueue.ConnectivityState.CONNECTED) {
+            completeWithCurrentCache(future, snapshot.key, "offline_cached");
+            return future;
+        }
+        ExecutorService executor = playback ? playbackRevalidationExecutor : ioExecutor;
+        executor.execute(() -> runCachedRevalidation(
+                chapterUrl, snapshot, playback, replacementGate, future));
+        return future;
+    }
+
+    private void runCachedRevalidation(String chapterUrl,
+                                       AudioCacheManager.CacheSnapshot snapshot,
+                                       boolean playback,
+                                       CachedReplacementGate replacementGate,
+                                       RevalidationFuture future) {
+        File tempFile = null;
+        long budgetStart = 0;
+        try {
+            if (future.isCancelled()) return;
+            String cachedDigest = sha256File(snapshot.file, future);
+            if (cachedDigest == null || future.isCancelled()) return;
+            if (!audioCacheManager.isCurrent(snapshot)) {
+                completeWithCurrentCache(future, snapshot.key, "stale_before_request");
+                return;
+            }
+
+            String baseUrl = serverConfig.getBaseUrl() +
+                    "/api/tts/prerendered-audio?chapter_url=" +
+                    URLEncoder.encode(chapterUrl, StandardCharsets.UTF_8.name());
+            String validator = "\"sha256-" + cachedDigest + "\"";
+            Request conditionalRequest = new Request.Builder().url(baseUrl)
+                    .header("If-None-Match", validator).build();
+            budgetStart = monotonicClock.getAsLong();
+            Response response = executeCachedRequest(conditionalRequest, future,
+                    playback, budgetStart);
+            if (response == null) {
+                completeWithCurrentCache(future, snapshot.key, "header_timeout");
+                return;
+            }
+            Runnable afterHeaders = afterCachedResponseHeadersForTesting;
+            if (afterHeaders != null) afterHeaders.run();
+
+            if (response.code() == 304) {
+                boolean exactValidator = hasSingleHeader(response, "ETag")
+                        && validator.equals(response.header("ETag"));
+                response.close();
+                if (exactValidator) {
+                    completeWithCurrentCache(future, snapshot.key, "not_modified");
+                    return;
+                }
+                Request retry = new Request.Builder().url(baseUrl).build();
+                response = executeCachedRequest(retry, future, playback, budgetStart);
+                if (response == null) {
+                    completeWithCurrentCache(future, snapshot.key, "retry_header_timeout");
+                    return;
+                }
+                afterHeaders = afterCachedResponseHeadersForTesting;
+                if (afterHeaders != null) afterHeaders.run();
+            }
+
+            try (Response received = response) {
+                if (future.isCancelled()) return;
+                if (received.code() != 200 || received.body() == null) {
+                    completeWithCurrentCache(future, snapshot.key, "unusable_response");
+                    return;
+                }
+                List<String> etags = received.headers("ETag");
+                boolean etagPresent = !etags.isEmpty();
+                String responseEtag = etags.size() == 1 ? etags.get(0) : null;
+                String expectedDigest = etagPresent ? parseStrongAudioEtag(responseEtag) : null;
+                if ((etagPresent && expectedDigest == null)
+                        || !isAudioContentType(received.header("Content-Type"))) {
+                    completeWithCurrentCache(future, snapshot.key, "invalid_headers");
+                    return;
+                }
+                long expectedLength = contentLength(received);
+                if (expectedLength == INVALID_CONTENT_LENGTH) {
+                    completeWithCurrentCache(future, snapshot.key, "invalid_content_length");
+                    return;
+                }
+
+                tempFile = File.createTempFile("cached-" + snapshot.key + "-", ".tmp",
+                        cacheDir);
+                String downloadedDigest = copyAndHashBody(received, tempFile, future);
+                if (downloadedDigest == null || future.isCancelled()) return;
+                if (tempFile.length() == 0 ||
+                        (expectedLength >= 0 && tempFile.length() != expectedLength) ||
+                        (expectedDigest != null && !expectedDigest.equals(downloadedDigest))) {
+                    completeWithCurrentCache(future, snapshot.key, "invalid_body");
+                    return;
+                }
+                if (cachedDigest.equals(downloadedDigest)) {
+                    completeWithCurrentCache(future, snapshot.key, "same_audio");
+                    return;
+                }
+
+                Runnable beforeCommit = beforeCachedReplacementCommitForTesting;
+                if (beforeCommit != null) beforeCommit.run();
+                boolean keyIsLoaded = audioCacheManager.isLoaded(snapshot.key);
+                if (CachedPlaybackCoordinator.skipLoadedPrefetchReplacement(
+                        playback, keyIsLoaded)) {
+                    completeWithCurrentCache(future, snapshot.key, "loaded_prefetch");
+                    return;
+                }
+                CachedPlaybackCoordinator.ReleaseOperation release =
+                        playback && replacementGate != null && keyIsLoaded
+                                ? () -> replacementGate.beforeReplacement(snapshot.key,
+                                        () -> !future.isCancelled()).get()
+                                : null;
+                File verifiedTempFile = tempFile;
+                AudioCacheManager.ReplacementResult result =
+                        CachedPlaybackCoordinator.releaseThenCommit(keyIsLoaded, release, () -> {
+                            synchronized (future) {
+                                if (future.isCancelled()) return null;
+                                AudioCacheManager.ReplacementResult replacement =
+                                        audioCacheManager.replaceIfCurrent(
+                                                snapshot, verifiedTempFile);
+                                if (replacement.committed) {
+                                    future.logOutcome("replaced", monotonicClock.getAsLong());
+                                    future.complete(replacement.snapshot.file);
+                                }
+                                return replacement;
+                            }
+                        });
+                if (result == null) return;
+                if (result.committed) {
+                    tempFile = null;
+                    Runnable afterCommit = afterCachedReplacementCommitForTesting;
+                    if (afterCommit != null) afterCommit.run();
+                } else if (result.snapshot != null) {
+                    completeRevalidation(future, result.snapshot.file, "stale_current");
+                } else {
+                    completeRevalidationNotReady(future, "stale_missing");
+                }
+            }
+        } catch (Exception error) {
+            if (!future.isCancelled()) {
+                completeWithCurrentCache(future, snapshot.key,
+                        error instanceof SocketTimeoutException ? "network_timeout" : "fetch_failed");
+            }
+        } finally {
+            if (tempFile != null && tempFile.exists() && !tempFile.delete()) {
+                JeanniusLogger.log(TAG, "Cached revalidation temporary cleanup failed");
+            }
+        }
+    }
+
+    private Response executeCachedRequest(Request request, RevalidationFuture future,
+                                          boolean playback, long budgetStart) throws IOException {
+        if (future.isCancelled()) return null;
+        Call call = httpClient.newCall(request);
+        future.attachCall(call);
+        DeadlineHandle deadlineHandle = null;
+        if (playback) {
+            long elapsed = monotonicClock.getAsLong() - budgetStart;
+            long remaining = PLAYBACK_HEADER_BUDGET_NANOS - elapsed;
+            if (remaining <= 0) {
+                call.cancel();
+                return null;
+            }
+            deadlineHandle = deadlineScheduler.schedule(call::cancel, remaining);
+        }
+        try {
+            Response response = call.execute();
+            if (playback && monotonicClock.getAsLong() - budgetStart
+                    >= PLAYBACK_HEADER_BUDGET_NANOS) {
+                response.close();
+                return null;
+            }
+            return response;
+        } catch (IOException error) {
+            if (playback && call.isCanceled() && !future.isCancelled()) return null;
+            throw error;
+        } finally {
+            if (deadlineHandle != null) deadlineHandle.cancel();
+        }
+    }
+
+    private static boolean hasSingleHeader(Response response, String name) {
+        return response.headers(name).size() == 1;
+    }
+
+    private static String parseStrongAudioEtag(String value) {
+        if (value == null || value.length() != 73 || !value.startsWith("\"sha256-")
+                || value.charAt(72) != '"') return null;
+        String digest = value.substring(8, 72);
+        for (int i = 0; i < digest.length(); i++) {
+            char ch = digest.charAt(i);
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return null;
+        }
+        return digest;
+    }
+
+    private static boolean isAudioContentType(String contentType) {
+        return contentType != null
+                && contentType.toLowerCase(Locale.ROOT).startsWith("audio/ogg");
+    }
+
+    private static final long INVALID_CONTENT_LENGTH = -2;
+
+    private static long contentLength(Response response) {
+        List<String> values = response.headers("Content-Length");
+        if (values.isEmpty()) return -1;
+        if (values.size() != 1) return INVALID_CONTENT_LENGTH;
+        try {
+            long length = Long.parseLong(values.get(0));
+            return length >= 0 ? length : INVALID_CONTENT_LENGTH;
+        } catch (NumberFormatException e) {
+            return INVALID_CONTENT_LENGTH;
+        }
+    }
+
+    private String sha256File(File file, RevalidationFuture future) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new java.io.FileInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (future.isCancelled()) return null;
+                    digest.update(buffer, 0, count);
+                }
+            }
+            return hexDigest(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private String copyAndHashBody(Response response, File destination,
+                                   RevalidationFuture future) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = response.body().byteStream();
+                 FileOutputStream output = new FileOutputStream(destination)) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    if (future.isCancelled()) return null;
+                    output.write(buffer, 0, read);
+                    digest.update(buffer, 0, read);
+                }
+            }
+            return hexDigest(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private static String hexDigest(byte[] bytes) {
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        }
+        return hex.toString();
+    }
+
+    private void completeWithCurrentCache(RevalidationFuture future, String key, String outcome) {
+        AudioCacheManager.CacheSnapshot current = audioCacheManager.snapshot(key);
+        if (current == null) completeRevalidationNotReady(future, "not_ready");
+        else completeRevalidation(future, current.file, outcome);
+    }
+
+    private void completeRevalidation(RevalidationFuture future, File file, String outcome) {
+        synchronized (future) {
+            if (future.isCancelled()) return;
+            future.logOutcome(outcome, monotonicClock.getAsLong());
+            future.complete(file);
+        }
+    }
+
+    private void completeRevalidationNotReady(RevalidationFuture future, String outcome) {
+        synchronized (future) {
+            if (future.isCancelled()) return;
+            future.logOutcome(outcome, monotonicClock.getAsLong());
+            future.completeExceptionally(new TtsNotReadyException());
+        }
+    }
+
+    private final class RevalidationFuture extends CompletableFuture<File> {
+        private volatile Call activeCall;
+        private volatile long startedAtNanos;
+        private final AtomicBoolean logged = new AtomicBoolean();
+
+        void attachCall(Call call) {
+            activeCall = call;
+            if (isCancelled()) call.cancel();
+        }
+
+        void logOutcome(String outcome, long nowNanos) {
+            if (!logged.compareAndSet(false, true)) return;
+            lastCachedRevalidationOutcomeForTesting = outcome;
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(
+                    Math.max(0L, nowNanos - startedAtNanos));
+            JeanniusLogger.log(TAG, "cached revalidation outcome=" + outcome
+                    + " elapsed_ms=" + elapsedMs);
+        }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            boolean cancelled;
+            synchronized (this) {
+                cancelled = super.cancel(mayInterruptIfRunning);
+                if (cancelled) logOutcome("cancelled", monotonicClock.getAsLong());
+            }
+            Call call = activeCall;
+            if (cancelled && call != null) call.cancel();
+            return cancelled;
+        }
     }
 
     private static final class PrerenderFuture extends CompletableFuture<File> {

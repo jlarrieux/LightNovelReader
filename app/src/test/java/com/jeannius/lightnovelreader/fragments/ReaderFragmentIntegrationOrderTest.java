@@ -2,6 +2,8 @@ package com.jeannius.lightnovelreader.fragments;
 
 import static org.junit.Assert.*;
 
+import com.jeannius.lightnovelreader.tts.CachedPlaybackCoordinator;
+
 import org.junit.Test;
 
 import java.io.IOException;
@@ -39,12 +41,12 @@ public class ReaderFragmentIntegrationOrderTest {
         Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
         String source = new String(Files.readAllBytes(sourcePath));
         int flowStart = source.indexOf("private void initiateTtsProviderFlow()");
-        int flowEnd = source.indexOf("private void updateTtsStatusDisplay(", flowStart);
+        int flowEnd = source.indexOf("private void startCachedPlayRevalidation(", flowStart);
         assertTrue("play provider flow should exist", flowStart >= 0);
-        assertTrue("play provider flow should end before queue status rendering", flowEnd > flowStart);
+        assertTrue("play provider flow should end before cached revalidation", flowEnd > flowStart);
         String flow = source.substring(flowStart, flowEnd);
 
-        int cacheCheck = flow.indexOf("cacheManager.has(cacheKey)");
+        int cacheCheck = flow.indexOf("cacheManager.snapshot(cacheKey)");
         int lookup = flow.indexOf("client.fetchPrerenderedAudio(text, chapterUrl)");
         int cancellation = flow.indexOf("cause instanceof CancellationException");
         int notReady = flow.indexOf("cause instanceof TtsJobClient.TtsNotReadyException");
@@ -72,10 +74,10 @@ public class ReaderFragmentIntegrationOrderTest {
         assertTrue("play provider flow should exist", flowStart >= 0);
         assertTrue("play provider flow should end before queue status rendering", flowEnd > flowStart);
         String flow = source.substring(flowStart, flowEnd);
-        int cacheHit = flow.indexOf("if (cacheManager.has(cacheKey))");
-        int deferredPlay = flow.indexOf("playOrDeferUntilServiceBound(chapterUrl, cacheKey)", cacheHit);
+        int cacheHit = flow.indexOf("if (cachedSnapshot != null)");
+        int deferredPlay = flow.indexOf("startCachedPlayRevalidation(", cacheHit);
 
-        assertTrue("cached Play should defer until the service is bound", deferredPlay > cacheHit);
+        assertTrue("cached Play should start revalidation before service playback", deferredPlay > cacheHit);
 
         int connectedStart = source.indexOf("public void onServiceConnected(");
         int disconnectedStart = source.indexOf("public void onServiceDisconnected(", connectedStart);
@@ -102,5 +104,112 @@ public class ReaderFragmentIntegrationOrderTest {
                         > helpers.indexOf("String cacheKey = pendingPlaybackCacheKey"));
         assertTrue("pending playback should use the normal playback path",
                 helpers.contains("checkNotificationPermissionAndPlay(chapterUrl, cacheKey)"));
+    }
+
+    @Test
+    public void cachedPlayWaitsForRevalidationBeforeStartingPlayback() throws IOException {
+        String source = readReaderSource();
+        int start = source.indexOf("private void startCachedPlayRevalidation(");
+        int end = source.indexOf("private void cancelCachedPlayCheck(", start);
+        assertTrue(start >= 0 && end > start);
+        String method = source.substring(start, end);
+        int request = method.indexOf("client.revalidateCachedAudio(");
+        int completion = method.indexOf("future.whenCompleteAsync(", request);
+        int install = method.indexOf("CachedPlaybackCoordinator.installFromStart(", completion);
+        int play = method.indexOf("playOrDeferUntilServiceBound(", install);
+
+        assertTrue("cached playback must start the shared revalidation", request >= 0);
+        assertTrue("playback waits for the revalidation result", completion > request);
+        assertTrue("the selected result is installed only after revalidation", install > completion);
+        assertTrue("the normal service play path follows file selection", play > install);
+    }
+
+    @Test
+    public void checkingIndicatorKeepsChapterAndNavigationUsable() throws IOException {
+        String source = readReaderSource();
+        String layout = new String(Files.readAllBytes(
+                Paths.get("src/main/res/layout/fragment_reader.xml")));
+        int start = source.indexOf("private void startCachedPlayRevalidation(");
+        int end = source.indexOf("private void cancelCachedPlayCheck(", start);
+        String method = source.substring(start, end);
+        assertTrue(method.contains("loadingText.setText(\"Checking cached audio...\")"));
+        assertTrue(method.contains("loadingLayout.setVisibility(View.VISIBLE)"));
+        assertFalse("checking must not hide the chapter text", method.contains("fullTextEditText.setVisibility"));
+        assertTrue("chapter text remains in the reader layout", layout.contains("@+id/fullText"));
+        assertTrue("navigation controls stay outside the loading indicator",
+                layout.indexOf("@+id/next") < layout.indexOf("@+id/loading_layout"));
+
+        String next = methodBody(source, "private void executeNext()", "private void executePrevious()");
+        String previous = methodBody(source, "private void executePrevious()", "private boolean isValidURL(");
+        assertTrue(next.contains("cancelCachedPlayCheck()"));
+        assertTrue(previous.contains("cancelCachedPlayCheck()"));
+    }
+
+    @Test
+    public void staleCompletionCannotStartPlaybackOrHideNewerIndicator() throws IOException {
+        String source = readReaderSource();
+        int start = source.indexOf("private void startCachedPlayRevalidation(");
+        int end = source.indexOf("private void cancelCachedPlayCheck(", start);
+        String method = source.substring(start, end);
+        int ownershipGuard = method.indexOf("!cachedPlaybackCoordinator.isCurrent(request)");
+        int finish = method.indexOf("cachedPlaybackCoordinator.finish(request)");
+        int hide = method.indexOf("loadingLayout.setVisibility(View.GONE)", finish);
+        int install = method.indexOf("CachedPlaybackCoordinator.installFromStart(", finish);
+        assertTrue(ownershipGuard >= 0);
+        assertTrue("stale completion is rejected before clearing request ownership",
+                ownershipGuard < finish);
+        assertTrue("only the owned request hides the indicator", hide > finish);
+        assertTrue("only the owned request installs playback", install > finish);
+
+        CachedPlaybackCoordinator coordinator = new CachedPlaybackCoordinator();
+        CachedPlaybackCoordinator.Request old = coordinator.begin("chapter-1", "key-1");
+        CachedPlaybackCoordinator.Request current = coordinator.begin("chapter-2", "key-2");
+        assertFalse(coordinator.isCurrent(old));
+        assertFalse(coordinator.finish(old));
+        assertTrue(coordinator.isCurrent(current));
+        assertTrue(coordinator.finish(current));
+    }
+
+    @Test
+    public void cancellingPendingCachedPlayHidesItsOwnedIndicator() throws IOException {
+        String source = readReaderSource();
+        String cancel = methodBody(source, "private void cancelCachedPlayCheck()",
+                "private void updateTtsStatusDisplay(");
+        int invalidation = cancel.indexOf(
+                "boolean ownsCheckingIndicator = cachedPlaybackCoordinator.invalidate()");
+        int cancelFuture = cancel.indexOf("future.cancel(true)");
+        int ownedHide = cancel.indexOf("if (ownsCheckingIndicator && loadingLayout != null)");
+        assertTrue(invalidation >= 0);
+        assertTrue(cancelFuture > invalidation);
+        assertTrue("cancellation hides only the indicator owned by the active request",
+                ownedHide > cancelFuture);
+        assertTrue(cancel.substring(ownedHide).contains("loadingLayout.setVisibility(View.GONE)"));
+
+        CachedPlaybackCoordinator coordinator = new CachedPlaybackCoordinator();
+        CachedPlaybackCoordinator.Request pending = coordinator.begin("chapter-1", "key-1");
+        assertTrue(coordinator.invalidate());
+        assertFalse(coordinator.isCurrent(pending));
+        assertFalse("a second cancellation cannot hide a different indicator",
+                coordinator.invalidate());
+
+        String next = methodBody(source, "private void executeNext()",
+                "private void executePrevious()");
+        String previous = methodBody(source, "private void executePrevious()",
+                "private boolean isValidURL(");
+        assertTrue(next.indexOf("cancelCachedPlayCheck()") < next.indexOf("if (nextLink == null"));
+        assertTrue(previous.indexOf("cancelCachedPlayCheck()")
+                < previous.indexOf("if (previousLink == null"));
+    }
+
+    private static String readReaderSource() throws IOException {
+        Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
+        return new String(Files.readAllBytes(sourcePath));
+    }
+
+    private static String methodBody(String source, String startMarker, String endMarker) {
+        int start = source.indexOf(startMarker);
+        int end = source.indexOf(endMarker, start);
+        assertTrue(start >= 0 && end > start);
+        return source.substring(start, end);
     }
 }
