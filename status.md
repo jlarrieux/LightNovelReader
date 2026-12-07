@@ -80,7 +80,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
 1. Cold or full APK builds still cannot be had: the declaration exists, but the Janus builder is
    not installed, so after a Gradle, Android plugin or Kotlin upgrade, or in a fresh clone or
    worktree, no new APK can be built. The assemble run left only about 20 MB of the 1 GiB `/tmp`
-   limit free (peak 1,053,306,880 bytes, including the 30 MB APK copy; Akasha follow-up filed).
+   limit free (peak 1,053,306,880 bytes, including the 30 MB APK copy; Akasha `6b16b67427c59902006acee9`).
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,272,128 bytes, 2026-12-04); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
