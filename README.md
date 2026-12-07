@@ -308,9 +308,14 @@ Overlord builds `Dockerfile.assemble-generate` on server2 and runs
 `scripts/assemble_metadata_entry.py`. The script emits a gzip+base64 payload
 between `ASSEMBLE_METADATA_BEGIN` and `ASSEMBLE_METADATA_END`; decode it,
 verify the printed byte count and SHA-256, and split the XML into bounded parts
-with `scripts/server2_verification_metadata.py split` under
-`scripts/assemble-verification-metadata/`. The actual Gradle generation must
-run on server2; do not claim a build until the Overlord posts its run record.
+with `scripts/server2_verification_metadata.py split` into the shared
+`scripts/server2-verification-metadata/` parts. The Overlord generated the
+assemble metadata on server2 on 2026-12-07 (run
+`72e347a0-4ea0-4420-88f7-5b88323b7733`): the XML was 334870 bytes with SHA-256
+`345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312` and
+matched the existing shared parts byte for byte, so no metadata parts changed.
+This records metadata generation only; the declaration's strict offline APK
+build has not yet been run.
 
 The isolated Docker VM builder that would execute the declaration is not
 installed yet. The APK is debug-signed with a throwaway key generated per run,

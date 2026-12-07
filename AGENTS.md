@@ -61,9 +61,14 @@ that skill disagree about deployment, this file wins.
   `Dockerfile.assemble-generate` on server2 and run
   `scripts/assemble_metadata_entry.py`; decode the gzip+base64 payload between
   its framing lines, verify the reported byte count and SHA-256, then split the
-  XML with `scripts/server2_verification_metadata.py` into
-  `scripts/assemble-verification-metadata/`. Only the Overlord runs the real
-  Gradle generator on server2.
+  XML with `scripts/server2_verification_metadata.py` into the shared
+  `scripts/server2-verification-metadata/` parts. The Overlord generated
+  assemble metadata on 2026-12-07 (server2 run
+  `72e347a0-4ea0-4420-88f7-5b88323b7733`; 334870 bytes, SHA-256
+  `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312`),
+  identical to the existing shared parts. This is generation evidence only;
+  the strict offline APK declaration has not yet been run. The builder that
+  would execute that declaration is not installed yet.
 - The returned debug APK uses a throwaway debug key generated for that run. It
   is intended for a clean install or laptop re-signing. Installing over the
   laptop-signed app is expected to require uninstalling it; this has not been

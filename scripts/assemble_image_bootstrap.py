@@ -29,9 +29,6 @@ from server2_image_bootstrap import (
     raise_check_failures,
     require,
 )
-from server2_verification_metadata import assemble_parts
-
-
 PIN_FILE = ROOT / 'scripts/android-sdk-pins.json'
 SDK_LICENSE_HASH = '24333f8a63b6825ea9c5514f83c2829b004d1fee'
 SDK_DOWNLOAD_PROPERTY = '-Pandroid.builder.sdkDownload=false'
@@ -129,24 +126,6 @@ def load_pins() -> list[dict[str, object]]:
         pins,
     )
     return pins['packages']
-
-
-def stage_assemble_verification_metadata() -> None:
-    parts = ROOT / 'scripts/assemble-verification-metadata'
-    require(
-        'assemble verification parts', parts.is_dir(),
-        'committed scripts/assemble-verification-metadata directory',
-        'present' if parts.is_dir() else 'missing',
-    )
-    require(
-        'default Gradle verification file absent before staging',
-        not GRADLE_VERIFICATION_METADATA.exists()
-        and not GRADLE_VERIFICATION_METADATA.is_symlink(),
-        'no gradle/verification-metadata.xml in source checkout',
-        'already present',
-    )
-    metadata = assemble_parts(parts)
-    GRADLE_VERIFICATION_METADATA.write_bytes(metadata)
 
 
 def install_sdk() -> None:
@@ -259,7 +238,7 @@ def main() -> None:
     if generate:
         install_route_verification_metadata()
     else:
-        stage_assemble_verification_metadata()
+        install_route_verification_metadata()
     ANDROID_HOME.mkdir(parents=True, exist_ok=True)
     GRADLE_HOME.mkdir(parents=True, exist_ok=True)
     gradle = install_gradle()
