@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-07 (chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder; app code unchanged)
-**Anchor:** main @ 39a98ec
+**Last updated:** 2026-12-07 (chg_lightnovelreader_009: a replaced chapter plays its new audio; cached audio is checked with the server before play)
+**Anchor:** main @ 025d24e
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -12,10 +12,10 @@
 | Question | State |
 | --- | --- |
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
-| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. 30-second skips work. Royal Road chapters now sync as the novel address (`/fiction/<id>/<slug>`), not the chapter address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
-| Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a or T006b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
-| Current stage | MVP path: T002, T006a, T006b and T005 done; T001b is next, then Jean's acceptance (T007). |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-07: 214 of 214, none excluded, commit 39a98ec, run `6171c74b-243b-4063-a286-0ec767055939`; Python route tests 29 passed. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
+| Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
+| Current stage | MVP path: T002, T006a, T006b, T005 and T001b done; Jean's acceptance on the Pixel (T007) is next. |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-07: 250 of 250, none excluded, commit cc4b091 (later main commits change documents and specs only), run `f4705212-7d3b-482b-beaa-54ee2332c6a2`. Instrumented suite not run (two named tests passed on the emulator), so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,12 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+T001b revalidate cached audio (`chg_lightnovelreader_009`, code bf4b75e and 851d402, archived as
+`openspec/changes/archive/2026-12-07-revalidate-cached-audio/`). Play and next-chapter prefetch send the
+cached file's SHA-256 as `If-None-Match`; a new file is verified before it replaces the old one,
+and a file loaded in the player is not replaced by prefetch. The 3 s limit (Jean's choice) covers the
+answer up to the response headers; downloading a replaced file has no total time limit. Before it:
 
 APK build declaration (`chg_lightnovelreader_008`, merge 39a98ec, Akasha `6b142eca8a9434ae7fac7784`):
 `docker-vm-builder/declarations/assemble-debug/` builds `assembleDebug` from checksum-pinned SDK
@@ -71,9 +77,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | T001b revalidate cached audio `6b1224cf82579c0b8b0226c8` | unblocked |
+| 1 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | unblocked |
 | 2 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
-| last | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by T001b |
+| 3 | App cache folder not recreated after Android clears it `6b125be15eedd0536cf955df` | unblocked |
 
 ## Findings and risks
 
@@ -82,7 +88,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
    worktree, no new APK can be built. The assemble run left only about 20 MB of the 1 GiB `/tmp`
    limit free (peak 1,053,306,880 bytes, including the 30 MB APK copy; Akasha `6b16b67427c59902006acee9`).
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
-   (peak 836,272,128 bytes, 2026-12-04); a larger suite could exceed it. Dependency
+   (peak 836,788,224 bytes, 2026-12-07); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
 3. After airplane mode is switched off the offline queue stayed disconnected
    until the reader was re-created, so Play said "not ready yet" for a rendered

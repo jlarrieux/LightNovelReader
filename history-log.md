@@ -4,12 +4,19 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-07 chg_lightnovelreader_009: a replaced chapter plays its new audio
 - 2026-12-07 chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder
 - 2026-12-05 chg_lightnovelreader_007: Royal Road chapters sync under the novel address
 - 2026-12-05 chg_lightnovelreader_006: prefetch and the offline queue never submit
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-07 chg_lightnovelreader_009: a replaced chapter plays its new audio
+
+Commits `bf4b75e`, `851d402`, `cc4b091`, driver `025d24e`, closeout after it. Akasha `6b1224cf82579c0b8b0226c8` (done; the phone checks are in T007 `6b1224e782579c0b8b0226c9`). Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Jean chose "Cap the check at 3 s". The Overlord's diff review sent back five defects before the first commit (a playback check queued behind background downloads, the 3 s timer on a thread running blocking requests, a timeout logged as a failure, a stuck "Checking cached audio..." message, tests of unused code). Proof of green: server2 run `f4705212-7d3b-482b-beaa-54ee2332c6a2` on `cc4b091`, 250/250, `/tmp` peak 836,788,224 of 1,073,741,824 bytes, cleanup complete. Emulator check against a local stub passed, including an upgrade over a cache written by the old build; no physical phone was used. The checklist driver failed steps 8 and 17, done by hand. Evidence: `openspec/changes/archive/2026-12-07-revalidate-cached-audio/evidence/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-07 (chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder; app code unchanged)
 
 ## 2026-12-07 chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder
 
