@@ -109,6 +109,34 @@ def test_extraction_restores_zip_executable_bits(tmp_path: Path) -> None:
     assert os.access(destination / 'sdk/bin/tool', os.X_OK)
 
 
+def test_build_tools_check_accepts_nested_required_executables(
+    tmp_path: Path,
+) -> None:
+    for name in ('aapt', 'aapt2', 'aidl', 'zipalign'):
+        executable = tmp_path / name
+        executable.touch()
+        executable.chmod(0o755)
+    for directory, name in (('lib64', 'd8'), ('lld-bin', 'apksigner')):
+        executable = tmp_path / directory / name
+        executable.parent.mkdir()
+        executable.touch()
+        executable.chmod(0o755)
+
+    bootstrap.check_build_tools_executables(tmp_path)
+
+
+def test_bootstrap_error_line_includes_bounded_detail() -> None:
+    error = RuntimeError('specific failure ' + 'x' * 500)
+
+    line = bootstrap.bootstrap_failure_message(error)
+
+    assert 'specific failure' in line
+    assert (
+        len(line.partition(' detail=')[2])
+        == bootstrap.MAX_ERROR_MESSAGE_CHARS
+    )
+
+
 def test_assemble_entry_fails_when_gradle_does_not_create_apk(
     tmp_path: Path,
 ) -> None:

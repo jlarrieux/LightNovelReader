@@ -37,6 +37,8 @@ SDK_LICENSE_HASH = '24333f8a63b6825ea9c5514f83c2829b004d1fee'
 SDK_DOWNLOAD_PROPERTY = '-Pandroid.builder.sdkDownload=false'
 GRADLE_NATIVE_POLICY = '-Dorg.gradle.native=false'
 MAX_ARCHIVE_BYTES = 100_000_000
+MAX_ERROR_MESSAGE_CHARS = 320
+REQUIRED_BUILD_TOOLS = {'aapt', 'aapt2', 'aidl', 'zipalign', 'd8', 'apksigner'}
 
 
 def verified_download(package: dict[str, object], destination: Path) -> None:
@@ -199,13 +201,26 @@ def install_sdk() -> None:
                 'present' if candidate.is_file() else 'missing',
             )
     build_tools = ANDROID_HOME / 'build-tools/36.0.0'
-    executables = [
-        path for path in build_tools.iterdir()
+    check_build_tools_executables(build_tools)
+
+
+def check_build_tools_executables(build_tools: Path) -> None:
+    executable_names = {
+        path.name for path in build_tools.rglob('*')
         if path.is_file() and path.stat().st_mode & stat.S_IXUSR
-    ]
+    }
+    missing = sorted(REQUIRED_BUILD_TOOLS - executable_names)
     require(
-        'build-tools executable set', len(executables) == 37,
-        37, len(executables),
+        'build-tools required executables', not missing,
+        sorted(REQUIRED_BUILD_TOOLS), sorted(executable_names),
+    )
+
+
+def bootstrap_failure_message(error: Exception) -> str:
+    detail = ' '.join(str(error).split())[:MAX_ERROR_MESSAGE_CHARS]
+    return (
+        'ASSEMBLE_IMAGE_BOOTSTRAP result=failed '
+        f'error={type(error).__name__} detail={detail}'
     )
 
 
@@ -274,8 +289,5 @@ if __name__ == '__main__':
     except (
         OSError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile,
     ) as error:
-        print(
-            'ASSEMBLE_IMAGE_BOOTSTRAP result=failed '
-            f'error={type(error).__name__}'
-        )
+        print(bootstrap_failure_message(error))
         sys.exit(1)
