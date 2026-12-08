@@ -25,6 +25,7 @@ from server2_image_bootstrap import (
     GRADLE_VERIFICATION_METADATA,
     check_aapt2_version,
     export_aapt2,
+    freeze_tree,
     install_gradle,
     install_route_verification_metadata,
     prepare_read_only_dependency_cache,

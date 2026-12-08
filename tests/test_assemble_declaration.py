@@ -159,6 +159,9 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
         mock.patch.object(entry, 'DEPENDENCY_CACHE', dependencies),
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
+        mock.patch.object(
+            entry, 'GRADLE_TRANSFORM_SEED', tmp_path / 'transform-seed',
+        ),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
         mock.patch.object(
@@ -234,6 +237,50 @@ def test_transform_seed_links_read_only_workspaces_and_reports_new_ones(
     assert 'new_allocated_bytes=' in report
 
 
+def test_image_transform_seed_uses_runtime_flags_and_freezes_cache(
+    tmp_path: Path,
+) -> None:
+    build_home = tmp_path / 'build-home'
+    source = build_home / bootstrap.GRADLE_TRANSFORMS
+    workspace = source / 'workspace-1'
+    workspace.mkdir(parents=True)
+    (workspace / 'artifact.bin').write_bytes(b'cached transform')
+    (source / 'gc.properties').write_text('transient', encoding='ascii')
+    (source / 'cache.lock').write_text('transient', encoding='ascii')
+    seed_root = tmp_path / 'seed'
+    gradle = tmp_path / 'gradle'
+    gradle.touch()
+    sdk = tmp_path / 'sdk'
+    ro_cache = tmp_path / 'dependency-cache'
+
+    with (
+        mock.patch.object(bootstrap, 'GRADLE_TRANSFORM_BUILD_HOME', build_home),
+        mock.patch.object(bootstrap, 'GRADLE_TRANSFORM_SEED', seed_root),
+        mock.patch.object(bootstrap, 'ANDROID_HOME', sdk),
+        mock.patch.object(bootstrap, 'GRADLE_RO_CACHE', ro_cache),
+        mock.patch.object(bootstrap, 'AAPT2_OVERRIDE', tmp_path / 'aapt2'),
+        mock.patch.object(bootstrap.subprocess, 'run', return_value=mock.Mock(
+            returncode=0,
+        )) as run,
+    ):
+        bootstrap.seed_transform_cache(gradle)
+
+    command = run.call_args.args[0]
+    environment = run.call_args.kwargs['env']
+    assert command[-1] == ':app:assembleDebug'
+    assert '--offline' in command
+    assert '--dependency-verification=strict' in command
+    assert environment['GRADLE_USER_HOME'] == str(build_home)
+    assert environment['GRADLE_RO_DEP_CACHE'] == str(ro_cache)
+    assert environment['ANDROID_HOME'] == str(sdk)
+    seeded = seed_root / bootstrap.GRADLE_TRANSFORMS
+    assert (seeded / 'workspace-1/artifact.bin').read_bytes() == b'cached transform'
+    assert not (seeded / 'gc.properties').exists()
+    assert not (seeded / 'cache.lock').exists()
+    assert not build_home.exists()
+    assert not (seeded / 'workspace-1').stat().st_mode & 0o222
+
+
 def test_tmp_breakdown_counts_files_below_reported_depth(
     tmp_path: Path,
 ) -> None:
@@ -288,6 +335,9 @@ def test_slow_breakdown_does_not_block_tmp_sampling(
         mock.patch.object(entry, 'DEPENDENCY_CACHE', dependencies),
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
+        mock.patch.object(
+            entry, 'GRADLE_TRANSFORM_SEED', tmp_path / 'transform-seed',
+        ),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
         mock.patch.object(entry, 'TMP_BREAKDOWN_INTERVAL_BYTES', 1),
@@ -335,6 +385,9 @@ def test_tmp_breakdown_requests_only_at_configured_usage_intervals(
         mock.patch.object(entry, 'DEPENDENCY_CACHE', dependencies),
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
+        mock.patch.object(
+            entry, 'GRADLE_TRANSFORM_SEED', tmp_path / 'transform-seed',
+        ),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
         mock.patch.object(entry, 'TMP_BREAKDOWN_INTERVAL_BYTES', 2_000_000),
