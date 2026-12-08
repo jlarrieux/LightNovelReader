@@ -153,6 +153,8 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
     sdk.mkdir()
     aapt2 = tmp_path / 'aapt2'
     aapt2.touch()
+    transform_seed = tmp_path / 'transform-seed'
+    (transform_seed / 'workspace').mkdir(parents=True)
     with (
         mock.patch.object(entry, 'SOURCE', source),
         mock.patch.object(entry, 'GRADLE', gradle),
@@ -160,7 +162,7 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
         mock.patch.object(
-            entry, 'GRADLE_TRANSFORM_SEED', tmp_path / 'transform-seed',
+            entry, 'GRADLE_TRANSFORM_SEED', transform_seed,
         ),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
@@ -329,6 +331,8 @@ def test_slow_breakdown_does_not_block_tmp_sampling(
         time.sleep(0.55)
         return 1
 
+    transform_seed = tmp_path / 'transform-seed'
+    (transform_seed / 'workspace').mkdir(parents=True)
     with (
         mock.patch.object(entry, 'SOURCE', source),
         mock.patch.object(entry, 'GRADLE', gradle),
@@ -336,7 +340,7 @@ def test_slow_breakdown_does_not_block_tmp_sampling(
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
         mock.patch.object(
-            entry, 'GRADLE_TRANSFORM_SEED', tmp_path / 'transform-seed',
+            entry, 'GRADLE_TRANSFORM_SEED', transform_seed,
         ),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
@@ -379,6 +383,8 @@ def test_tmp_breakdown_requests_only_at_configured_usage_intervals(
         time.sleep(1.1)
         return 1
 
+    transform_seed = tmp_path / 'transform-seed'
+    (transform_seed / 'workspace').mkdir(parents=True)
     with (
         mock.patch.object(entry, 'SOURCE', source),
         mock.patch.object(entry, 'GRADLE', gradle),
@@ -386,7 +392,7 @@ def test_tmp_breakdown_requests_only_at_configured_usage_intervals(
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
         mock.patch.object(
-            entry, 'GRADLE_TRANSFORM_SEED', tmp_path / 'transform-seed',
+            entry, 'GRADLE_TRANSFORM_SEED', transform_seed,
         ),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
