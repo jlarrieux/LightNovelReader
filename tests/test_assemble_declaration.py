@@ -170,20 +170,31 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
 def test_tmp_breakdown_reports_bounded_allocated_sizes(
     tmp_path: Path,
 ) -> None:
-    work_root = tmp_path / 'assemble'
-    nested = work_root / 'project' / 'app' / 'build'
+    tmp_root = tmp_path / 'tmp'
+    nested = tmp_root / 'assemble' / 'project' / 'app' / 'build'
     nested.mkdir(parents=True)
     (nested / 'output.bin').write_bytes(b'x' * 4096)
+    android_cache = tmp_root / '.android'
+    android_cache.mkdir()
+    (android_cache / 'cache.bin').write_bytes(b'y' * 4096)
+    deep_cache = (
+        tmp_root / 'gradle' / 'caches' / '8.0' / 'transforms' / 'a' / 'b'
+    )
+    deep_cache.mkdir(parents=True)
+    (deep_cache / 'transform.bin').write_bytes(b'z' * 4096)
     output = io.StringIO()
 
     with contextlib.redirect_stdout(output):
-        entry.tmp_breakdown(work_root, 'near_peak')
+        entry.tmp_breakdown(tmp_root, 'near_peak')
 
     line = output.getvalue().strip()
     assert line.startswith('ASSEMBLE_TMP_BREAKDOWN label=near_peak ')
     entries = json.loads(line.partition(' ')[2].partition(' ')[2])
     assert len(entries) <= entry.MAX_TMP_BREAKDOWN_ENTRIES
-    assert any(item['path'] == 'project/app/build' for item in entries)
+    paths = {item['path'] for item in entries}
+    assert 'assemble/project/app/build' in paths
+    assert '.android' in paths
+    assert 'gradle/caches/8.0/transforms/a/b' in paths
     assert all(item['allocated_bytes'] >= 4096 for item in entries)
 
 

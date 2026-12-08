@@ -23,7 +23,8 @@ AAPT2 = Path('/opt/gradle-tools/aapt2')
 OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
 TMP_CAPACITY_BYTES = 1_073_741_824
 MAX_LOG_TAIL_BYTES = 64 * 1024
-MAX_TMP_BREAKDOWN_ENTRIES = 8
+MAX_TMP_BREAKDOWN_ENTRIES = 30
+MAX_TMP_BREAKDOWN_DEPTH = 6
 TMP_BREAKDOWN_INTERVAL_SECONDS = 10
 
 
@@ -48,14 +49,18 @@ def memory_peak() -> int | None:
     return None
 
 
-def tmp_breakdown(work_root: Path, label: str) -> None:
+def tmp_breakdown(tmp_root: Path, label: str) -> None:
     """Print a bounded allocated-blocks summary without writing to /tmp."""
     try:
         totals: dict[Path, int] = {}
-        for current, directories, files in os.walk(work_root):
+        for current, directories, files in os.walk(tmp_root):
             current_path = Path(current)
-            depth = len(current_path.relative_to(work_root).parts)
-            directories[:] = sorted(directories) if depth < 3 else []
+            relative_parts = current_path.relative_to(tmp_root).parts
+            depth = len(relative_parts)
+            directories[:] = (
+                sorted(directories)
+                if depth < MAX_TMP_BREAKDOWN_DEPTH else []
+            )
             for name in files:
                 path = current_path / name
                 try:
@@ -63,8 +68,7 @@ def tmp_breakdown(work_root: Path, label: str) -> None:
                 except OSError:
                     continue
                 allocated = info.st_blocks * 512
-                relative_parts = current_path.relative_to(work_root).parts
-                for level in range(min(depth, 3) + 1):
+                for level in range(min(depth, MAX_TMP_BREAKDOWN_DEPTH) + 1):
                     ancestor = Path(*relative_parts[:level])
                     totals[ancestor] = totals.get(ancestor, 0) + allocated
         largest = sorted(
@@ -143,9 +147,10 @@ def main() -> int:
     finished = threading.Event()
     work_root: Path | None = None
     last_breakdown = 0.0
+    last_breakdown_high = initial
 
     def sample_tmp() -> None:
-        nonlocal last_breakdown
+        nonlocal last_breakdown, last_breakdown_high
         while not finished.is_set():
             try:
                 observed_capacity, used = tmp_usage()
@@ -153,11 +158,12 @@ def main() -> int:
                 state['peak'] = max(state['peak'], used)
                 now = time.monotonic()
                 if (
-                    work_root is not None
+                    used > last_breakdown_high
                     and now - last_breakdown >= TMP_BREAKDOWN_INTERVAL_SECONDS
                 ):
-                    tmp_breakdown(work_root, 'near_peak')
+                    tmp_breakdown(Path('/tmp'), 'near_peak')
                     last_breakdown = now
+                    last_breakdown_high = used
             except OSError:
                 pass
             finished.wait(0.25)
@@ -210,8 +216,7 @@ def main() -> int:
     finally:
         finished.set()
         sampler.join(timeout=2)
-        if work_root is not None:
-            tmp_breakdown(work_root, 'final')
+        tmp_breakdown(Path('/tmp'), 'final')
         final_capacity, final = tmp_usage()
         state['peak'] = max(state['peak'], final)
         measurement = {
