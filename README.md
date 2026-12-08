@@ -314,15 +314,21 @@ assemble metadata on server2 on 2026-12-07 (run
 `72e347a0-4ea0-4420-88f7-5b88323b7733`): the XML was 334870 bytes with SHA-256
 `345451e6df09831905a0ec8801b56c6bcba57f75b50753fb81dfe8c76d3b4312` and
 matched the existing shared parts byte for byte, so no metadata parts changed.
-The Overlord then ran the strict offline `assemble-debug` declaration on
-server2 on 2026-12-07 (run `94b75476-305e-4741-aaa4-046371d11fb0`): it passed
-with build succeeded, test exit 0, cleanup complete, and disk floor not crossed.
-Gradle completed 40 tasks and produced a 30189357-byte APK with SHA-256
-`12ac7ca5f6377755da97eb218e6a38b3e44cb50c4e64b78bf1fccbc80b5df970`. The
-reported memory peak was 4577148928 of 8589934592 bytes. The `/tmp` peak was
-1053306880 of 1073741824 bytes, leaving thin headroom; this includes the APK
-copy, which the Janus builder sends to a separate volume. The Janus builder
-itself is still not installed, so nothing has run on it.
+The initial strict offline `assemble-debug` declaration on server2
+(2026-12-07, run `94b75476-305e-4741-aaa4-046371d11fb0`) passed but peaked at
+1053306880 of 1073741824 `/tmp` bytes, leaving 20434944 bytes free. The
+assemble image now seeds the read-only Gradle 9.3.1 dependency transform cache
+using the same offline strict-verification assemble command; the entry links
+those prepared workspaces into the runtime cache. On the measured run
+`af327050-d68e-48ff-9d8c-970b902f0f96` (commit `0a2f086`), `/tmp` peaked at
+214298624 bytes, leaving 859443200 bytes free with the APK copy included. All
+3145 seeded workspaces were linked, and 107 new workspaces used 876544 bytes;
+840261632 bytes of seeded transforms stayed out of `/tmp`. The APK was
+30205741 bytes, the same size as unseeded run
+`4465b61a-1aa4-4d91-9750-df4c1c4887cf` (hashes differed). The
+prepared transforms remain in the image, making it about 840 MB larger by
+that measure; image size was not measured directly. The Janus builder is not
+installed, so nothing has run on it.
 
 The isolated Docker VM builder that would execute the declaration is not
 installed yet. The APK is debug-signed with a throwaway key generated per run,

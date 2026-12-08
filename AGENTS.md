@@ -70,12 +70,31 @@ that skill disagree about deployment, this file wins.
   offline `assemble-debug` declaration on server2 (run
   `94b75476-305e-4741-aaa4-046371d11fb0`; passed, build succeeded, test exit 0,
   cleanup complete, disk floor not crossed). Gradle completed 40 tasks and
-  produced a 30189357-byte APK with SHA-256
+  peaked at 1053306880 of 1073741824 `/tmp` bytes, leaving 20434944 bytes free.
+  It produced a 30189357-byte APK with SHA-256
   `12ac7ca5f6377755da97eb218e6a38b3e44cb50c4e64b78bf1fccbc80b5df970`;
-  reported memory peak was 4577148928 of 8589934592 bytes. The `/tmp` peak was
-  1053306880 of 1073741824 bytes, leaving thin headroom. That measurement
-  includes the APK copy, which the Janus builder sends to a separate volume.
-  The Janus builder itself is still not installed, so nothing has run on it.
+  reported memory peak was 4577148928 of 8589934592 bytes. To reduce `/tmp`
+  use, `Dockerfile.assemble` runs the same offline, strict-verification
+  `assembleDebug` command in a dedicated seed Gradle home and keeps its
+  `caches/9.3.1/transforms` tree read-only in the image. At runtime,
+  `assemble_debug_entry.py` links those seeded workspaces into the runtime
+  Gradle transforms directory; this avoids recreating stable dependency
+  transforms in `/tmp`. The Gradle version is 9.3.1: if it changes, update the
+  `9.3.1` paths in both assemble scripts. Server2 run
+  `af327050-d68e-48ff-9d8c-970b902f0f96` on `0a2f086` passed with cleanup
+  complete and the disk floor not crossed. Its `/tmp` peak was 214298624 of
+  1073741824 bytes, leaving 859443200 bytes free (goal: at least 200000000).
+  All 3145 of 3145 seeded transform workspaces were linked; 107 new real
+  directories used 876544 allocated bytes, while 840261632 allocated bytes of
+  seeded transforms stayed out of `/tmp`. The prepared transforms remain in the
+  image, making it about 840 MB larger by that measure (image size was not
+  measured directly). The APK was 30205741 bytes, same size as unseeded run
+  `4465b61a-1aa4-4d91-9750-df4c1c4887cf`; hashes differ between runs. Memory
+  peak was 2916388864 bytes, Gradle
+  took 40 seconds, and image build took 381 seconds. The APK copy is included
+  in the `/tmp` peak. The breakdown reporter remains enabled: its bounded,
+  best-effort periodic and final walks add little cost and expose transient
+  usage. The Janus builder is not installed, so nothing has run on it.
 - The returned debug APK uses a throwaway debug key generated for that run. It
   is intended for a clean install or laptop re-signing. Installing over the
   laptop-signed app is expected to require uninstalling it; this has not been
