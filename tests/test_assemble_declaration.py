@@ -257,6 +257,7 @@ def test_slow_breakdown_does_not_block_tmp_sampling(
         mock.patch.object(entry, 'AAPT2', aapt2),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
+        mock.patch.object(entry, 'TMP_BREAKDOWN_INTERVAL_BYTES', 1),
         mock.patch.object(entry, 'tmp_usage', side_effect=usage),
         mock.patch.object(entry, 'tmp_breakdown', side_effect=breakdown),
         mock.patch.object(entry, 'run_gradle', side_effect=run_gradle),
