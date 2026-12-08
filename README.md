@@ -316,7 +316,7 @@ assemble metadata on server2 on 2026-12-07 (run
 matched the existing shared parts byte for byte, so no metadata parts changed.
 The initial strict offline `assemble-debug` declaration on server2
 (2026-12-07, run `94b75476-305e-4741-aaa4-046371d11fb0`) passed but peaked at
-1053306880 of 1073741824 `/tmp` bytes, leaving only 19988480 bytes free. The
+1053306880 of 1073741824 `/tmp` bytes, leaving 20434944 bytes free. The
 assemble image now seeds the read-only Gradle 9.3.1 dependency transform cache
 using the same offline strict-verification assemble command; the entry links
 those prepared workspaces into the runtime cache. On the measured run
@@ -324,7 +324,8 @@ those prepared workspaces into the runtime cache. On the measured run
 214298624 bytes, leaving 859443200 bytes free with the APK copy included. All
 3145 seeded workspaces were linked, and 107 new workspaces used 876544 bytes;
 840261632 bytes of seeded transforms stayed out of `/tmp`. The APK was
-30205741 bytes, the same size as the unseeded run (hashes differed). The
+30205741 bytes, the same size as unseeded run
+`4465b61a-1aa4-4d91-9750-df4c1c4887cf` (hashes differed). The
 prepared transforms remain in the image, making it about 840 MB larger by
 that measure; image size was not measured directly. The Janus builder is not
 installed, so nothing has run on it.
