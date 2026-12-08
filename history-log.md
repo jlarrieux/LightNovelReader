@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-08 chg_lightnovelreader_010: more /tmp room for the assemble build
 - 2026-12-07 chg_lightnovelreader_009: a replaced chapter plays its new audio
 - 2026-12-07 chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder
 - 2026-12-05 chg_lightnovelreader_007: Royal Road chapters sync under the novel address
@@ -11,6 +12,10 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-08 chg_lightnovelreader_010: more /tmp room for the assemble build
+
+Commits `03a6ebb` to `c08a642`, merge `71c7250`; Akasha `6b16b67427c59902006acee9`. Talit with a director, `gpt-6-luna` for all roles, Overlord `overlord-janus-1157`. Jean set the target at 200 MB free and allowed assemble runs on server2's Docker route for this change. Measurement run `4465b61a-1aa4-4d91-9750-df4c1c4887cf` (commit `46b2ad9`): peak 1,053,753,344 bytes, of which Gradle dependency transforms 840,261,632. The image now runs a second offline strict assemble and keeps those transforms read-only; the entry links to them. Run `af327050-d68e-48ff-9d8c-970b902f0f96` (commit `0a2f086`): peak 214,298,624 bytes (859,443,200 free), 3145 of 3145 workspaces reused, APK 30,205,741 bytes, Gradle 40 s (was 2m13s), image build 381 s (was 308 s). The image is larger (size not measured); nothing has run on the Janus builder. Proof of green: carried forward, server2 unit run `f4705212-7d3b-482b-beaa-54ee2332c6a2` on `cc4b091` (no app or unit-test route file changed since); Python tests 36 passed on the laptop at `71c7250`; instrumented suite not run. The bounded pytest wrapper refused (`6b188083a1a135da848620b2`), so these ran with plain pytest. Evidence: `~/.talaria/overlord-runs/lnr-assemble-tmp-6b16b674-20261208/`.
 
 ## 2026-12-07 chg_lightnovelreader_009: a replaced chapter plays its new audio
 

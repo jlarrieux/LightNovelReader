@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-07 (chg_lightnovelreader_009: a replaced chapter plays its new audio; cached audio is checked with the server before play)
-**Anchor:** main @ 025d24e
+**Last updated:** 2026-12-08 (chg_lightnovelreader_010: the assemble build leaves 859 MB of its 1 GiB /tmp free)
+**Anchor:** main @ 71c7250
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done; Jean's acceptance on the Pixel (T007) is next. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-07: 250 of 250, none excluded, commit cc4b091 (later main commits change documents and specs only), run `f4705212-7d3b-482b-beaa-54ee2332c6a2`. Instrumented suite not run (two named tests passed on the emulator), so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-07: 250 of 250, none excluded, commit cc4b091 (checked at 71c7250: later main commits change documents, specs and the assemble-only scripts and their Python tests; no app or unit-test route file), run `f4705212-7d3b-482b-beaa-54ee2332c6a2`. Instrumented suite not run (two named tests passed on the emulator), so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Python tests in `tests/`: 36 passed on the laptop at 71c7250. Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,11 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Assemble `/tmp` margin (`chg_lightnovelreader_010`, merge 71c7250, Akasha `6b16b67427c59902006acee9`): the
+assemble image prepares the Gradle dependency transforms and the build links to them, so the offline
+`assembleDebug` peaks at 214,298,624 of 1,073,741,824 `/tmp` bytes (server2 run
+`af327050-d68e-48ff-9d8c-970b902f0f96`). The paths name Gradle 9.3.1. Before it:
 
 T001b revalidate cached audio (`chg_lightnovelreader_009`, code bf4b75e and 851d402, archived as
 `openspec/changes/archive/2026-12-07-revalidate-cached-audio/`). Play and next-chapter prefetch send the
@@ -85,8 +90,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 1. Cold or full APK builds still cannot be had: the declaration exists, but the Janus builder is
    not installed, so after a Gradle, Android plugin or Kotlin upgrade, or in a fresh clone or
-   worktree, no new APK can be built. The assemble run left only about 20 MB of the 1 GiB `/tmp`
-   limit free (peak 1,053,306,880 bytes, including the 30 MB APK copy; Akasha `6b16b67427c59902006acee9`).
+   worktree, no new APK can be built. The declared build now leaves about 859 MB of its 1 GiB
+   `/tmp` free on server2; nothing has run on the builder.
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,788,224 bytes, 2026-12-07); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
