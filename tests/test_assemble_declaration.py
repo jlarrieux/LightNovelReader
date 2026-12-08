@@ -11,6 +11,8 @@ import io
 import json
 import os
 import sys
+import threading
+import time
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -158,6 +160,7 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
         mock.patch.object(entry, 'ANDROID_HOME', sdk),
         mock.patch.object(entry, 'AAPT2', aapt2),
         mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
+        mock.patch.object(entry, 'TMP_ROOT', tmp_path),
         mock.patch.object(
             entry, 'tmp_usage',
             return_value=(entry.TMP_CAPACITY_BYTES, 0),
@@ -196,6 +199,71 @@ def test_tmp_breakdown_reports_bounded_allocated_sizes(
     assert '.android' in paths
     assert 'gradle/caches/8.0/transforms/a/b' in paths
     assert all(item['allocated_bytes'] >= 4096 for item in entries)
+
+
+def test_tmp_breakdown_counts_files_below_reported_depth(
+    tmp_path: Path,
+) -> None:
+    deep_file = tmp_path / 'a/b/c/d/e/f/g/data.bin'
+    deep_file.parent.mkdir(parents=True)
+    deep_file.write_bytes(b'x' * 8192)
+    output = io.StringIO()
+
+    with contextlib.redirect_stdout(output):
+        entry.tmp_breakdown(tmp_path, 'near_peak')
+
+    entries = json.loads(output.getvalue().split(' ', 2)[2])
+    totals = {item['path']: item['allocated_bytes'] for item in entries}
+    assert totals['a/b/c/d/e/f'] >= 8192
+
+
+def test_slow_breakdown_does_not_block_tmp_sampling(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / 'source'
+    source.mkdir()
+    (source / 'app').mkdir()
+    gradle = tmp_path / 'gradle'
+    gradle.touch()
+    dependencies = tmp_path / 'dependencies'
+    dependencies.mkdir()
+    sdk = tmp_path / 'sdk'
+    sdk.mkdir()
+    aapt2 = tmp_path / 'aapt2'
+    aapt2.touch()
+    breakdown_started = threading.Event()
+    samples = 0
+
+    def usage() -> tuple[int, int]:
+        nonlocal samples
+        samples += 1
+        return entry.TMP_CAPACITY_BYTES, samples
+
+    def breakdown(_root: Path, label: str) -> None:
+        if label == 'near_peak':
+            breakdown_started.set()
+            time.sleep(0.7)
+
+    def run_gradle(_project: Path, _gradle_home: Path) -> int:
+        assert breakdown_started.wait(timeout=2)
+        time.sleep(0.55)
+        return 1
+
+    with (
+        mock.patch.object(entry, 'SOURCE', source),
+        mock.patch.object(entry, 'GRADLE', gradle),
+        mock.patch.object(entry, 'DEPENDENCY_CACHE', dependencies),
+        mock.patch.object(entry, 'ANDROID_HOME', sdk),
+        mock.patch.object(entry, 'AAPT2', aapt2),
+        mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
+        mock.patch.object(entry, 'TMP_ROOT', tmp_path),
+        mock.patch.object(entry, 'tmp_usage', side_effect=usage),
+        mock.patch.object(entry, 'tmp_breakdown', side_effect=breakdown),
+        mock.patch.object(entry, 'run_gradle', side_effect=run_gradle),
+    ):
+        assert entry.main() == 1
+
+    assert samples >= 4
 
 
 def test_tmp_breakdown_failure_does_not_raise(

@@ -6,12 +6,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 
@@ -21,11 +21,11 @@ DEPENDENCY_CACHE = Path('/opt/gradle-ro-dependency-cache')
 ANDROID_HOME = Path('/opt/android-sdk')
 AAPT2 = Path('/opt/gradle-tools/aapt2')
 OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
+TMP_ROOT = Path('/tmp')
 TMP_CAPACITY_BYTES = 1_073_741_824
 MAX_LOG_TAIL_BYTES = 64 * 1024
 MAX_TMP_BREAKDOWN_ENTRIES = 30
 MAX_TMP_BREAKDOWN_DEPTH = 6
-TMP_BREAKDOWN_INTERVAL_SECONDS = 10
 
 
 def tmp_usage() -> tuple[int, int]:
@@ -57,10 +57,7 @@ def tmp_breakdown(tmp_root: Path, label: str) -> None:
             current_path = Path(current)
             relative_parts = current_path.relative_to(tmp_root).parts
             depth = len(relative_parts)
-            directories[:] = (
-                sorted(directories)
-                if depth < MAX_TMP_BREAKDOWN_DEPTH else []
-            )
+            directories.sort()
             for name in files:
                 path = current_path / name
                 try:
@@ -146,23 +143,34 @@ def main() -> int:
     state = {'capacity': capacity, 'peak': initial}
     finished = threading.Event()
     work_root: Path | None = None
-    last_breakdown = 0.0
     last_breakdown_high = initial
+    breakdown_requests: queue.Queue[str | None] = queue.Queue(maxsize=1)
+
+    def breakdown_worker() -> None:
+        while True:
+            label = breakdown_requests.get()
+            try:
+                if label is None:
+                    return
+                tmp_breakdown(TMP_ROOT, label)
+            finally:
+                breakdown_requests.task_done()
+
+    breakdown_thread = threading.Thread(target=breakdown_worker, daemon=True)
+    breakdown_thread.start()
 
     def sample_tmp() -> None:
-        nonlocal last_breakdown, last_breakdown_high
+        nonlocal last_breakdown_high
         while not finished.is_set():
             try:
                 observed_capacity, used = tmp_usage()
                 state['capacity'] = observed_capacity
                 state['peak'] = max(state['peak'], used)
-                now = time.monotonic()
-                if (
-                    used > last_breakdown_high
-                    and now - last_breakdown >= TMP_BREAKDOWN_INTERVAL_SECONDS
-                ):
-                    tmp_breakdown(Path('/tmp'), 'near_peak')
-                    last_breakdown = now
+                if used > last_breakdown_high:
+                    try:
+                        breakdown_requests.put_nowait('near_peak')
+                    except queue.Full:
+                        pass
                     last_breakdown_high = used
             except OSError:
                 pass
@@ -215,8 +223,12 @@ def main() -> int:
         return 1
     finally:
         finished.set()
-        sampler.join(timeout=2)
-        tmp_breakdown(Path('/tmp'), 'final')
+        sampler.join()
+        breakdown_requests.put('final')
+        breakdown_requests.join()
+        breakdown_requests.put(None)
+        breakdown_requests.join()
+        breakdown_thread.join()
         final_capacity, final = tmp_usage()
         state['peak'] = max(state['peak'], final)
         measurement = {
