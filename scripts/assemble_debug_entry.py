@@ -22,6 +22,7 @@ ANDROID_HOME = Path('/opt/android-sdk')
 AAPT2 = Path('/opt/gradle-tools/aapt2')
 OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
 TMP_ROOT = Path('/tmp')
+TMP_BREAKDOWN_INTERVAL_BYTES = 25_000_000
 TMP_CAPACITY_BYTES = 1_073_741_824
 MAX_LOG_TAIL_BYTES = 64 * 1024
 MAX_TMP_BREAKDOWN_ENTRIES = 30
@@ -166,12 +167,13 @@ def main() -> int:
                 observed_capacity, used = tmp_usage()
                 state['capacity'] = observed_capacity
                 state['peak'] = max(state['peak'], used)
-                if used > last_breakdown_high:
+                if used - last_breakdown_high >= TMP_BREAKDOWN_INTERVAL_BYTES:
                     try:
                         breakdown_requests.put_nowait('near_peak')
                     except queue.Full:
                         pass
-                    last_breakdown_high = used
+                    else:
+                        last_breakdown_high = used
             except OSError:
                 pass
             finished.wait(0.25)

@@ -266,6 +266,54 @@ def test_slow_breakdown_does_not_block_tmp_sampling(
     assert samples >= 4
 
 
+def test_tmp_breakdown_requests_only_at_configured_usage_intervals(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / 'source'
+    source.mkdir()
+    (source / 'app').mkdir()
+    gradle = tmp_path / 'gradle'
+    gradle.touch()
+    dependencies = tmp_path / 'dependencies'
+    dependencies.mkdir()
+    sdk = tmp_path / 'sdk'
+    sdk.mkdir()
+    aapt2 = tmp_path / 'aapt2'
+    aapt2.touch()
+    samples = 0
+    labels: list[str] = []
+
+    def usage() -> tuple[int, int]:
+        nonlocal samples
+        samples += 1
+        return entry.TMP_CAPACITY_BYTES, samples * 1_000_000
+
+    def breakdown(_root: Path, label: str) -> None:
+        labels.append(label)
+
+    def run_gradle(_project: Path, _gradle_home: Path) -> int:
+        time.sleep(1.1)
+        return 1
+
+    with (
+        mock.patch.object(entry, 'SOURCE', source),
+        mock.patch.object(entry, 'GRADLE', gradle),
+        mock.patch.object(entry, 'DEPENDENCY_CACHE', dependencies),
+        mock.patch.object(entry, 'ANDROID_HOME', sdk),
+        mock.patch.object(entry, 'AAPT2', aapt2),
+        mock.patch.object(entry, 'OUTPUT', tmp_path / 'out/app-debug.apk'),
+        mock.patch.object(entry, 'TMP_ROOT', tmp_path),
+        mock.patch.object(entry, 'TMP_BREAKDOWN_INTERVAL_BYTES', 2_000_000),
+        mock.patch.object(entry, 'tmp_usage', side_effect=usage),
+        mock.patch.object(entry, 'tmp_breakdown', side_effect=breakdown),
+        mock.patch.object(entry, 'run_gradle', side_effect=run_gradle),
+    ):
+        assert entry.main() == 1
+
+    assert labels.count('near_peak') == 2
+    assert labels[-1] == 'final'
+
+
 def test_tmp_breakdown_failure_does_not_raise(
     tmp_path: Path,
 ) -> None:
