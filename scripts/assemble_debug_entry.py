@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 
@@ -22,6 +23,8 @@ AAPT2 = Path('/opt/gradle-tools/aapt2')
 OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
 TMP_CAPACITY_BYTES = 1_073_741_824
 MAX_LOG_TAIL_BYTES = 64 * 1024
+MAX_TMP_BREAKDOWN_ENTRIES = 8
+TMP_BREAKDOWN_INTERVAL_SECONDS = 10
 
 
 def tmp_usage() -> tuple[int, int]:
@@ -43,6 +46,43 @@ def memory_peak() -> int | None:
         except OSError:
             pass
     return None
+
+
+def tmp_breakdown(work_root: Path, label: str) -> None:
+    """Print a bounded allocated-blocks summary without writing to /tmp."""
+    try:
+        totals: dict[Path, int] = {}
+        for current, directories, files in os.walk(work_root):
+            current_path = Path(current)
+            depth = len(current_path.relative_to(work_root).parts)
+            directories[:] = sorted(directories) if depth < 3 else []
+            for name in files:
+                path = current_path / name
+                try:
+                    info = path.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                allocated = info.st_blocks * 512
+                relative_parts = current_path.relative_to(work_root).parts
+                for level in range(min(depth, 3) + 1):
+                    ancestor = Path(*relative_parts[:level])
+                    totals[ancestor] = totals.get(ancestor, 0) + allocated
+        largest = sorted(
+            totals.items(), key=lambda item: (-item[1], str(item[0])),
+        )[:MAX_TMP_BREAKDOWN_ENTRIES]
+        entries = [
+            {'path': str(path) or '.', 'allocated_bytes': size}
+            for path, size in largest
+        ]
+        print(
+            f'ASSEMBLE_TMP_BREAKDOWN label={label} '
+            + json.dumps(entries, separators=(',', ':')), flush=True,
+        )
+    except Exception as error:
+        print(
+            'ASSEMBLE_TMP_BREAKDOWN unavailable='
+            f'{type(error).__name__}', flush=True,
+        )
 
 
 def run_gradle(project: Path, gradle_home: Path) -> int:
@@ -101,13 +141,23 @@ def main() -> int:
     capacity, initial = tmp_usage()
     state = {'capacity': capacity, 'peak': initial}
     finished = threading.Event()
+    work_root: Path | None = None
+    last_breakdown = 0.0
 
     def sample_tmp() -> None:
+        nonlocal last_breakdown
         while not finished.is_set():
             try:
                 observed_capacity, used = tmp_usage()
                 state['capacity'] = observed_capacity
                 state['peak'] = max(state['peak'], used)
+                now = time.monotonic()
+                if (
+                    work_root is not None
+                    and now - last_breakdown >= TMP_BREAKDOWN_INTERVAL_SECONDS
+                ):
+                    tmp_breakdown(work_root, 'near_peak')
+                    last_breakdown = now
             except OSError:
                 pass
             finished.wait(0.25)
@@ -160,6 +210,8 @@ def main() -> int:
     finally:
         finished.set()
         sampler.join(timeout=2)
+        if work_root is not None:
+            tmp_breakdown(work_root, 'final')
         final_capacity, final = tmp_usage()
         state['peak'] = max(state['peak'], final)
         measurement = {

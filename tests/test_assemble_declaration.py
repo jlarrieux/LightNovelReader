@@ -167,6 +167,41 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
         assert entry.main() == 1
 
 
+def test_tmp_breakdown_reports_bounded_allocated_sizes(
+    tmp_path: Path,
+) -> None:
+    work_root = tmp_path / 'assemble'
+    nested = work_root / 'project' / 'app' / 'build'
+    nested.mkdir(parents=True)
+    (nested / 'output.bin').write_bytes(b'x' * 4096)
+    output = io.StringIO()
+
+    with contextlib.redirect_stdout(output):
+        entry.tmp_breakdown(work_root, 'near_peak')
+
+    line = output.getvalue().strip()
+    assert line.startswith('ASSEMBLE_TMP_BREAKDOWN label=near_peak ')
+    entries = json.loads(line.partition(' ')[2].partition(' ')[2])
+    assert len(entries) <= entry.MAX_TMP_BREAKDOWN_ENTRIES
+    assert any(item['path'] == 'project/app/build' for item in entries)
+    assert all(item['allocated_bytes'] >= 4096 for item in entries)
+
+
+def test_tmp_breakdown_failure_does_not_raise(
+    tmp_path: Path,
+) -> None:
+    output = io.StringIO()
+    with (
+        mock.patch.object(entry.os, 'walk', side_effect=OSError('unavailable')),
+        contextlib.redirect_stdout(output),
+    ):
+        entry.tmp_breakdown(tmp_path, 'final')
+
+    assert output.getvalue().startswith(
+        'ASSEMBLE_TMP_BREAKDOWN unavailable=OSError\n',
+    )
+
+
 def test_generator_framing_round_trips_metadata(tmp_path: Path) -> None:
     content = b'<verification-metadata>sample</verification-metadata>\n'
     source = tmp_path / 'metadata.xml'
