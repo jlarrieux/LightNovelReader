@@ -18,7 +18,9 @@ from pathlib import Path, PurePosixPath
 
 from server2_image_bootstrap import (
     ANDROID_HOME,
+    AAPT2_OVERRIDE,
     GRADLE_HOME,
+    GRADLE_RO_CACHE,
     ROOT,
     GRADLE_VERIFICATION_METADATA,
     check_aapt2_version,
@@ -34,6 +36,9 @@ SDK_LICENSE_HASH = '24333f8a63b6825ea9c5514f83c2829b004d1fee'
 SDK_DOWNLOAD_PROPERTY = '-Pandroid.builder.sdkDownload=false'
 GRADLE_NATIVE_POLICY = '-Dorg.gradle.native=false'
 MAX_ARCHIVE_BYTES = 100_000_000
+GRADLE_TRANSFORM_SEED = Path('/opt/gradle-transform-seed')
+GRADLE_TRANSFORM_BUILD_HOME = Path('/opt/gradle-transform-build-home')
+GRADLE_TRANSFORMS = Path('caches/9.3.1/transforms')
 MAX_ERROR_MESSAGE_CHARS = 320
 REQUIRED_BUILD_TOOLS = {'aapt', 'aapt2', 'aidl', 'zipalign', 'd8', 'apksigner'}
 
@@ -226,6 +231,55 @@ def run_gradle(gradle: Path, generate_metadata: bool) -> None:
     require('assemble prefetch', result.returncode == 0, 0, result.returncode)
 
 
+def seed_transform_cache(gradle: Path) -> None:
+    """Prepare immutable transform workspaces using the runtime Gradle flags."""
+    environment = os.environ.copy()
+    environment.update({
+        'ANDROID_HOME': str(ANDROID_HOME),
+        'ANDROID_SDK_ROOT': str(ANDROID_HOME),
+        'ANDROID_USER_HOME': '/tmp/.android',
+        'GRADLE_USER_HOME': str(GRADLE_TRANSFORM_BUILD_HOME),
+        'GRADLE_RO_DEP_CACHE': str(GRADLE_RO_CACHE),
+        'HOME': '/tmp',
+        'TMPDIR': '/tmp',
+        'JAVA_HOME': '/opt/java/openjdk',
+    })
+    command = [
+        '/bin/sh', str(gradle), '--no-daemon', '--offline',
+        '--console=plain', '--max-workers=4', '--no-watch-fs',
+        '--dependency-verification=strict', SDK_DOWNLOAD_PROPERTY,
+        f'-Pandroid.aapt2FromMavenOverride={AAPT2_OVERRIDE}',
+        ':app:assembleDebug',
+    ]
+    result = subprocess.run(
+        command, cwd=ROOT, env=environment, check=False, timeout=2400,
+    )
+    require('offline transform seed assemble', result.returncode == 0,
+            0, result.returncode)
+
+    source = GRADLE_TRANSFORM_BUILD_HOME / GRADLE_TRANSFORMS
+    destination = GRADLE_TRANSFORM_SEED / GRADLE_TRANSFORMS
+    require(
+        'Gradle transform cache source', source.is_dir(), str(source),
+        'directory present' if source.is_dir() else 'missing',
+    )
+    workspaces = [
+        path for path in source.iterdir()
+        if path.is_dir() and not path.is_symlink()
+    ]
+    require(
+        'Gradle transform cache workspaces', bool(workspaces),
+        'one or more workspace directories', len(workspaces),
+    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, destination)
+    for pattern in ('*.lock', 'gc.properties'):
+        for transient in destination.rglob(pattern):
+            transient.unlink()
+    freeze_tree(destination)
+    shutil.rmtree(GRADLE_TRANSFORM_BUILD_HOME)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--generate-metadata', action='store_true')
@@ -257,6 +311,8 @@ def main() -> None:
     prepare_read_only_dependency_cache(failures)
     check_aapt2_version(failures)
     raise_check_failures('assemble image preparation', failures)
+    seed_transform_cache(gradle)
+    shutil.rmtree(ROOT / 'app/build', ignore_errors=True)
 
 
 if __name__ == '__main__':

@@ -201,6 +201,39 @@ def test_tmp_breakdown_reports_bounded_allocated_sizes(
     assert all(item['allocated_bytes'] >= 4096 for item in entries)
 
 
+def test_transform_seed_links_read_only_workspaces_and_reports_new_ones(
+    tmp_path: Path,
+) -> None:
+    seed = tmp_path / 'seed/transforms'
+    seeded_workspace = seed / 'seeded-workspace'
+    seeded_workspace.mkdir(parents=True)
+    (seeded_workspace / 'artifact.bin').write_bytes(b'x' * 8192)
+    (seed / 'metadata.bin').write_bytes(b'metadata')
+    gradle_home = tmp_path / 'gradle-home'
+
+    assert entry.link_transform_seed(gradle_home, seed) == 1
+    linked = (
+        gradle_home / entry.TRANSFORMS_RELATIVE_PATH / 'seeded-workspace'
+    )
+    assert linked.is_symlink()
+    assert linked.resolve() == seeded_workspace
+    metadata = gradle_home / entry.TRANSFORMS_RELATIVE_PATH / 'metadata.bin'
+    assert metadata.read_bytes() == b'metadata'
+
+    new_workspace = gradle_home / entry.TRANSFORMS_RELATIVE_PATH / 'new-workspace'
+    new_workspace.mkdir()
+    (new_workspace / 'output.bin').write_bytes(b'y' * 4096)
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        entry.report_transform_workspaces(gradle_home, 1)
+
+    report = output.getvalue().strip()
+    assert 'seeded_links=1 expected_seeded=1' in report
+    assert 'seeded_allocated_bytes=' in report
+    assert 'new_real_directories=1' in report
+    assert 'new_allocated_bytes=' in report
+
+
 def test_tmp_breakdown_counts_files_below_reported_depth(
     tmp_path: Path,
 ) -> None:

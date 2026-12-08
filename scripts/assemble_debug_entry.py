@@ -20,6 +20,9 @@ GRADLE = Path('/opt/gradle/bin/gradle')
 DEPENDENCY_CACHE = Path('/opt/gradle-ro-dependency-cache')
 ANDROID_HOME = Path('/opt/android-sdk')
 AAPT2 = Path('/opt/gradle-tools/aapt2')
+GRADLE_TRANSFORM_SEED = Path(
+    '/opt/gradle-transform-seed/caches/9.3.1/transforms'
+)
 OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
 TMP_ROOT = Path('/tmp')
 TMP_BREAKDOWN_INTERVAL_BYTES = 25_000_000
@@ -27,6 +30,7 @@ TMP_CAPACITY_BYTES = 1_073_741_824
 MAX_LOG_TAIL_BYTES = 64 * 1024
 MAX_TMP_BREAKDOWN_ENTRIES = 30
 MAX_TMP_BREAKDOWN_DEPTH = 6
+TRANSFORMS_RELATIVE_PATH = Path('caches/9.3.1/transforms')
 
 
 def tmp_usage() -> tuple[int, int]:
@@ -139,6 +143,67 @@ def run_gradle(project: Path, gradle_home: Path) -> int:
     return result
 
 
+def allocated_tree_bytes(path: Path) -> int:
+    total = 0
+    for current, directories, files in os.walk(path, followlinks=False):
+        directories[:] = [
+            name for name in directories
+            if not (Path(current) / name).is_symlink()
+        ]
+        for name in files:
+            try:
+                total += (Path(current) / name).lstat().st_blocks * 512
+            except OSError:
+                continue
+    return total
+
+
+def link_transform_seed(gradle_home: Path, seed_root: Path) -> int:
+    """Link seeded transform workspaces without replacing Gradle's cache root."""
+    destination = gradle_home / TRANSFORMS_RELATIVE_PATH
+    destination.mkdir(parents=True)
+    seeded = 0
+    for workspace in sorted(seed_root.iterdir()):
+        target = destination / workspace.name
+        if workspace.is_dir() and not workspace.is_symlink():
+            target.symlink_to(workspace, target_is_directory=True)
+            seeded += 1
+        elif workspace.is_file():
+            shutil.copyfile(workspace, target)
+    if not seeded:
+        raise RuntimeError('transform seed contains no workspace directories')
+    return seeded
+
+
+def report_transform_workspaces(gradle_home: Path, seeded: int) -> None:
+    root = gradle_home / TRANSFORMS_RELATIVE_PATH
+    symlinks = 0
+    new_directories = 0
+    seeded_bytes = 0
+    new_bytes = 0
+    try:
+        for workspace in root.iterdir():
+            if workspace.is_symlink():
+                symlinks += 1
+                seeded_bytes += allocated_tree_bytes(workspace.resolve())
+            elif workspace.is_dir():
+                new_directories += 1
+                new_bytes += allocated_tree_bytes(workspace)
+        print(
+            'ASSEMBLE_TRANSFORM_WORKSPACES '
+            f'seeded_links={symlinks} expected_seeded={seeded} '
+            f'seeded_allocated_bytes={seeded_bytes} '
+            f'new_real_directories={new_directories} '
+            f'new_allocated_bytes={new_bytes}',
+            flush=True,
+        )
+    except OSError as error:
+        print(
+            'ASSEMBLE_TRANSFORM_WORKSPACES unavailable='
+            f'{type(error).__name__}', flush=True,
+        )
+
+
 def main() -> int:
     capacity, initial = tmp_usage()
     state = {'capacity': capacity, 'peak': initial}
@@ -198,7 +263,9 @@ def main() -> int:
         )
         gradle_home = work_root / 'gradle-home'
         gradle_home.mkdir()
+        seeded = link_transform_seed(gradle_home, GRADLE_TRANSFORM_SEED)
         exit_code = run_gradle(project, gradle_home)
+        report_transform_workspaces(gradle_home, seeded)
         if exit_code != 0:
             return exit_code
         built = project / 'app/build/outputs/apk/debug/app-debug.apk'
