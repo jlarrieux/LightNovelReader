@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_011: the offline queue follows the default network; emulator check still owed)
-**Anchor:** main @ 099d421
+**Last updated:** 2026-12-11 (chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs)
+**Anchor:** main @ eaa4cb2
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`); no builds or emulator runs on the laptop (Jean, 2026-12-10 and 2026-12-11). |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 252 of 252, none excluded, commit 099d421, run `b761fa9f-7993-438d-b0f4-68572e689945`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 255 of 255, none excluded, commit c957ac8, run `2842437e-a64b-4879-a312-23d37b56a564`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,11 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Bootstrap chapter URL (`chg_lightnovelreader_012`, c957ac8, Akasha `6b14df1f13b4e577a6d1a5a8`, archived as
+`openspec/changes/archive/2026-12-11-bootstrap-sync-chapter-url/`): the reading-list bootstrap sends `currentChapter`
+or else `url` only when it is an http or https address with a host; a row with neither is skipped with
+a warning that names its row id. Unit-tested only. Before it:
 
 Offline queue network state (`chg_lightnovelreader_011`, 099d421, Akasha `6b12cab6917c474d85ebc922`):
 the queue registers only the default-network callback, so losing a spare network no longer marks it 
@@ -86,7 +91,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Reading-list bootstrap can send display text instead of a URL `6b14df1f13b4e577a6d1a5a8` | unblocked |
+| 1 | Recreate the audio cache folder after Android clears it `6b125be15eedd0536cf955df` | unblocked; its done line needs a device |
 | 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
 | 3 | Offline-queue emulator check `6b12cab6917c474d85ebc922` | blocked by `6b1ba890b8214b1d887422b5` |
 
@@ -111,9 +116,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
    (`compose-foundation`, `instrumented-testing`), and
    `exoplayer-playback` describes auto-advance the code does not do
    (`6b125be85eedd0536cf955e1`).
-7. Reading-list bootstrap can send display text such as "Chapter 123" instead of a URL, because
-   `resolveChapterUrl` prefers `currentChapter` (source reading only, not reproduced;
-   `6b14df1f13b4e577a6d1a5a8`).
+7. Before c957ac8 the reading-list bootstrap could send display text as a position; whether the server
+   stored any such row was not checked (noted on `6b148808fe449a8c375125b4`).
 8. Untracked in the working tree (decision and spec reconciliation `6b14df2413b4e577a6d1a5a9`): `openspec/changes/remove-ondemand-fallback/`
    (stale: its play path is delivered, with different messages),
    `openspec/changes/archive/2026-04-14-bulk-reading-list-sync/`,

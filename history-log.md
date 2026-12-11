@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs
 - 2026-12-11 chg_lightnovelreader_011: the offline queue follows the default network
 - 2026-12-08 chg_lightnovelreader_010: more /tmp room for the assemble build
 - 2026-12-07 chg_lightnovelreader_009: a replaced chapter plays its new audio
@@ -13,6 +14,14 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs
+
+Commits `854d150` to `eaa4cb2`; Akasha `6b14df1f13b4e577a6d1a5a8` (done). Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. `resolveChapterUrl` now takes `currentChapter`, then `url`, only when `java.net.URL` accepts it with an http or https protocol and a host; otherwise the row is skipped with a warning carrying its row id and no URL. Three unit tests added (252 to 255). Nothing was compiled or run on the laptop. server2: `c957ac8` passed 255/255 (run `2842437e-a64b-4879-a312-23d37b56a564`); the new tests on the old code failed, two of three as intended (run `fcda5738-c800-4ead-a12c-6c1046b7bb1a`). The Overlord rejected one Spec round after both peers approved it, because it modified the never-committed bulk spec. The checklist was run by hand with the implementer stopped, so the driver's test step could not run on the laptop.
+
+Proof of green tests: none for the whole repository. The unit suite has proof at `c957ac8` (run above); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_011: the offline queue follows the default network; emulator check still owed)
 
 ## 2026-12-11 chg_lightnovelreader_011: the offline queue follows the default network
 
