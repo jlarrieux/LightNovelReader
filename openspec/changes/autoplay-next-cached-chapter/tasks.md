@@ -81,5 +81,12 @@ Server2 run `6c096e42-b52b-4fc4-a6fb-3d45ad3d5a0f` on
 `ebc0d6ffc84683a790f4c0306278ffadc4cb80d3` failed in javac before any tests
 ran because `TtsJobClientPrerenderTest` passed a byte array to a String-only
 audio-response helper. Commit `9181c1cb3a5e717f3e425c1977f442d48e6e72e8`
-corrects that call. No passing suite result is available yet; the Overlord runs
-the full JVM unit suite on server2 from the updated implementation commit.
+corrects that call. Server2 run `bdb12a36-4928-43bc-9e50-134ac06ae307` on
+`dacc511b78dca959c3d32961b67de2049e8219c4` compiled and ran all 277 tests:
+276 passed and `ReaderChapterHandoffTest.acceptsOnlyTheCurrentGenerationAndSourcePair`
+failed because its candidate helper requested the same TemporaryFolder name
+twice. The helper now creates a unique candidate directory, with a separate
+cache and metadata file for each call. Static inspection of the other added
+test helpers found no repeated fixed TemporaryFolder directory requests within
+one test. No passing suite result is available yet; the Overlord runs the full
+JVM unit suite on server2 from the updated implementation commit.

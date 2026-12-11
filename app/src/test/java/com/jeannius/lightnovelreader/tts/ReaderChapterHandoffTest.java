@@ -79,8 +79,9 @@ public class ReaderChapterHandoffTest {
 
     private NextChapterCandidate candidate(String sourceUrl, String chapterUrl)
             throws Exception {
-        File cacheDir = temporaryFolder.newFolder("cache-" + sourceUrl.hashCode());
-        File metaFile = new File(cacheDir.getParentFile(), "metadata.json");
+        File candidateDir = temporaryFolder.newFolder();
+        File cacheDir = new File(candidateDir, "cache");
+        File metaFile = new File(candidateDir, "metadata.json");
         AudioCacheManager cacheManager = new AudioCacheManager(cacheDir, metaFile, 1024);
         File input = File.createTempFile("audio-", ".tmp", cacheDir);
         try (java.io.FileOutputStream output = new java.io.FileOutputStream(input)) {
