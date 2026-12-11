@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it; device check owed)
-**Anchor:** main @ 678c537
+**Last updated:** 2026-12-11 (chg_lightnovelreader_015: the repo now has a status.html page)
+**Anchor:** main @ 15d460e
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Status page (`chg_lightnovelreader_015`, 15d460e, Akasha `6b1ba90db8214b1d887422b7`): `status.html` at the repo root,
+claim list in `docs/status-page-evidence.md`. Before it:
 
 Audio cache folder (`chg_lightnovelreader_014`, 678c537, Akasha `6b125be15eedd0536cf955df`): the app recreates
 `cache/tts_audio` before writing audio. Unit-tested; device check not run. Before it:
@@ -97,9 +100,10 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Create `status.html` `6b1ba90db8214b1d887422b7` | unblocked |
-| 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
-| 3 | Offline-queue emulator check `6b12cab6917c474d85ebc922` | blocked by `6b1ba890b8214b1d887422b5` |
+| 1 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
+| 2 | Offline-queue emulator check `6b12cab6917c474d85ebc922` | blocked by `6b1ba890b8214b1d887422b5` |
+| 3 | Chapter auto-advance `6b125be85eedd0536cf955e1` | waits for Jean's ruling |
+| 4 | Review backup and network-security settings `6b1bce8edff15c102fb69006` | unblocked, low |
 
 ## Findings and risks
 

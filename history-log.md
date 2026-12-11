@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_015: the repo has a status.html page
 - 2026-12-11 chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it
 - 2026-12-11 chg_lightnovelreader_013: all canonical specs pass strict validation
 - 2026-12-11 chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs
@@ -16,6 +17,14 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_015: the repo has a status.html page
+
+Commits `56fa71b`, `15d460e`; Akasha `6b1ba90db8214b1d887422b7`. Talit with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Three review rounds. The Overlord rendered the page once in headless Chrome on the laptop (allowed by the Reading and media Strategist): no sideways scrolling at 320, 360, 390 and 414 px. The note on the project name is the writer's reading; no repository document records it. Filed `6b1bce8edff15c102fb69006` (manifest settings review) and `6b1bcfaddff15c102fb6900a` (missing section increments).
+
+Proof of green tests: no code changed, so the earlier proof carries forward: unit suite 257 of 257 at `678c537` (run `c9b7a7da-6a88-4335-b8a3-7b21ff10d1a2`); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it; device check owed)
 
 ## 2026-12-11 chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it
 
