@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs)
-**Anchor:** main @ eaa4cb2
+**Last updated:** 2026-12-11 (chg_lightnovelreader_013: all canonical specs validate; auto-advance question open)
+**Anchor:** main @ bf19fb1
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Spec repair (`chg_lightnovelreader_013`, bf19fb1): all 20 canonical specs pass `openspec validate --specs --strict`.
+Before it:
 
 Bootstrap chapter URL (`chg_lightnovelreader_012`, c957ac8, Akasha `6b14df1f13b4e577a6d1a5a8`, archived as
 `openspec/changes/archive/2026-12-11-bootstrap-sync-chapter-url/`): the reading-list bootstrap sends `currentChapter`
@@ -112,10 +115,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
 5. Unverified: playback appears not to survive leaving the reader, and a
    re-created reader showed `0:00 / --:--` while paused
    (`6b125be45eedd0536cf955e0`).
-6. Two canonical specs fail `openspec validate --strict`
-   (`compose-foundation`, `instrumented-testing`), and
-   `exoplayer-playback` describes auto-advance the code does not do
-   (`6b125be85eedd0536cf955e1`).
+6. `exoplayer-playback` describes auto-advance to the next chapter; the app stops at the end of a chapter.
+   Waits for Jean's ruling (`6b125be85eedd0536cf955e1`).
 7. Before c957ac8 the reading-list bootstrap could send display text as a position; whether the server
    stored any such row was not checked (noted on `6b148808fe449a8c375125b4`).
 8. Untracked in the working tree (decision and spec reconciliation `6b14df2413b4e577a6d1a5a9`): `openspec/changes/remove-ondemand-fallback/`

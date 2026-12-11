@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_013: all canonical specs pass strict validation
 - 2026-12-11 chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs
 - 2026-12-11 chg_lightnovelreader_011: the offline queue follows the default network
 - 2026-12-08 chg_lightnovelreader_010: more /tmp room for the assemble build
@@ -14,6 +15,14 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_013: all canonical specs pass strict validation
+
+Commit `bf19fb1`; Akasha `6b125be85eedd0536cf955e1` (left open for the auto-advance ruling). Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Structural edits to `compose-foundation` and `instrumented-testing` only; `openspec validate --specs --strict` passed 20 of 20, run by the implementer and again by the Overlord. No code changed and no test was run.
+
+Proof of green tests: none for the whole repository. The unit proof at `c957ac8` (run `2842437e-a64b-4879-a312-23d37b56a564`) is carried forward: later commits change only `openspec/`, `status.md` and this file. The instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs)
 
 ## 2026-12-11 chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs
 
