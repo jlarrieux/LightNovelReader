@@ -19,3 +19,15 @@ The page was written from the sources below. Each claim is stated once in the pa
 | Sources and scope | Other Akasha project increments are excluded because they belong to their own systems. | Akasha increment reads at 2026-12-11 04:17 CST for projects `69d4036c76e7c259b191828f`, `69d5ad6adf08d2f1594f0206`, and `6b1322375729529b263b0ba8`, per kickoff. |
 
 | Header | The page describes code at the supplied base `c6bcdac`; `status.md:4` has a different anchor. | Kickoff base is `c6bcdac`; `status.md:4` says `678c537`. The page does not claim a commit that includes itself. |
+
+## Update 2026-12-11, chg_lightnovelreader_016
+
+Replaces the Header, Security and Open work rows above.
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `f380a17`. | `git log`: last commit of chg_lightnovelreader_016. |
+| Security | Settings read from source; outcome still to be written down. | Akasha task `6b1bce8edff15c102fb69006`, updated 2026-12-11. |
+| Open checks | Auto-play on emulator; tab switch ends playback; next/previous do nothing. | `~/.talaria/overlord-runs/lnr-emulator-20261211/manifest.md`. |
+| Open checks | Position does not follow auto-play. | `openspec/specs/exoplayer-playback/spec.md`, requirement "Handoff lifetime and reader-position boundary". |
+| Open checks | Tests not fully green. | `status.md`, At a glance, Tests. |

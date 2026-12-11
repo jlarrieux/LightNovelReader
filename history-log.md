@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_016: the next cached chapter plays when one ends
 - 2026-12-11 chg_lightnovelreader_015: the repo has a status.html page
 - 2026-12-11 chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it
 - 2026-12-11 chg_lightnovelreader_013: all canonical specs pass strict validation
@@ -17,6 +18,16 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_016: the next cached chapter plays when one ends
+
+Commits `aa3c0cb` to `f380a17`; Akasha `6b1bd00ddff15c102fb6900b`. Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Built while Jean's J29 was open and held unmerged until Jean answered "J29-A" (09:42 CST). The first server2 run failed to compile and the second failed one test, both test code. Jean allowed one emulator run on the laptop ("j24-A"); it took two boots because the existing virtual device crashed during install. Auto-play, the offline queue after airplane mode and handover, the purged cache folder and replaced audio passed; leaving the reader for another tab ends playback. Closeout was run by hand with the watchdogs stopped (`6aec987f`).
+
+Proof of green tests: unit suite 277 of 277 at `2868e33` (run `6c672bdb-e13e-4416-88ec-1bc6b3fede0b`); later commits change no app, script or README file. The instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Evidence: `openspec/changes/archive/2026-12-11-autoplay-next-cached-chapter/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_015: the repo now has a status.html page)
 
 ## 2026-12-11 chg_lightnovelreader_015: the repo has a status.html page
 

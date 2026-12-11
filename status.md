@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_015: the repo now has a status.html page)
-**Anchor:** main @ 15d460e
+**Last updated:** 2026-12-11 (chg_lightnovelreader_016: auto-play of the next cached chapter merged; emulator check recorded)
+**Anchor:** main @ f380a17
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -12,10 +12,10 @@
 | Question | State |
 | --- | --- |
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
-| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
+| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and fast-forward/rewind keys; headphone next/previous do nothing. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Switching to another app tab ends playback. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
-| Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`); no builds or emulator runs on the laptop (Jean, 2026-12-10 and 2026-12-11). |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 257 of 257, none excluded, commit 678c537, run `c9b7a7da-6a88-4335-b8a3-7b21ff10d1a2`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 277 of 277, none excluded, commit 2868e33, run `6c672bdb-e13e-4416-88ec-1bc6b3fede0b`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -27,11 +27,15 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 
 ## Completed stage
 
+Auto-play (`chg_lightnovelreader_016`, f380a17, Akasha `6b1bd00ddff15c102fb6900b`, archived as
+`openspec/changes/archive/2026-12-11-autoplay-next-cached-chapter/`): the next cached chapter plays when one ends.
+Checked on an emulator the same day together with the offline queue and the cache folder, not on the Pixel. Before it:
+
 Status page (`chg_lightnovelreader_015`, 15d460e, Akasha `6b1ba90db8214b1d887422b7`): `status.html` at the repo root,
 claim list in `docs/status-page-evidence.md`. Before it:
 
 Audio cache folder (`chg_lightnovelreader_014`, 678c537, Akasha `6b125be15eedd0536cf955df`): the app recreates
-`cache/tts_audio` before writing audio. Unit-tested; device check not run. Before it:
+`cache/tts_audio` before writing audio. Unit-tested; emulator check passed 2026-12-11. Before it:
 
 Spec repair (`chg_lightnovelreader_013`, bf19fb1): all 20 canonical specs pass `openspec validate --specs --strict`.
 Before it:
@@ -43,7 +47,7 @@ a warning that names its row id. Unit-tested only. Before it:
 
 Offline queue network state (`chg_lightnovelreader_011`, 099d421, Akasha `6b12cab6917c474d85ebc922`):
 the queue registers only the default-network callback, so losing a spare network no longer marks it 
-disconnected. Emulator check not run. Before it:
+disconnected. Emulator check passed 2026-12-11. Before it:
 
 Assemble `/tmp` margin (`chg_lightnovelreader_010`, merge 71c7250, Akasha `6b16b67427c59902006acee9`): the
 assemble image prepares the Gradle dependency transforms and the build links to them, so the offline
@@ -100,10 +104,11 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
-| 2 | Offline-queue emulator check `6b12cab6917c474d85ebc922` | blocked by `6b1ba890b8214b1d887422b5` |
-| 3 | Chapter auto-advance `6b125be85eedd0536cf955e1` | waits for Jean's ruling |
-| 4 | Review backup and network-security settings `6b1bce8edff15c102fb69006` | unblocked, low |
+| 1 | Headphone next/previous skip 30 s `6b1c1ebe906e3b6f7bd6a324` | unblocked |
+| 2 | Leaving the reader ends playback `6b125be45eedd0536cf955e0` | unblocked |
+| 3 | Saved position follows auto-play `6b1c1ec2906e3b6f7bd6a325` | unblocked |
+| 4 | Document backup and network settings `6b1bce8edff15c102fb69006` | unblocked, low |
+| 5 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
 
 ## Findings and risks
 
@@ -114,15 +119,13 @@ foundation; playback speed picker; reading-list bootstrap sync.
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,788,224 bytes, 2026-12-07); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
-3. The offline queue stayed disconnected after airplane mode (`6b12cab6917c474d85ebc922`).
-   Fixed in 099d421 and unit-tested, but not verified on an emulator or the Pixel.
-4. The fix for a purged audio cache folder (678c537) is unit-tested but not verified on a device
-   (`6b125be15eedd0536cf955df`, waits for an APK).
-5. Unverified: playback appears not to survive leaving the reader, and a
-   re-created reader showed `0:00 / --:--` while paused
+3. Switching from the reader to another app tab ends playback, and auto-play with it
+   (reproduced on an emulator 2026-12-11, `6b125be45eedd0536cf955e0`).
+4. Headphone and car next/previous buttons do nothing (`6b1c1ebe906e3b6f7bd6a324`).
+5. After auto-play the saved and synced position stays on the opened chapter
+   (`6b1c1ec2906e3b6f7bd6a325`).
+6. A reader re-created while paused showed `0:00 / --:--` once; not rechecked
    (`6b125be45eedd0536cf955e0`).
-6. `exoplayer-playback` describes auto-advance to the next chapter; the app stops at the end of a chapter.
-   Waits for Jean's ruling (`6b125be85eedd0536cf955e1`).
 7. Before c957ac8 the reading-list bootstrap could send display text as a position; whether the server
    stored any such row was not checked (noted on `6b148808fe449a8c375125b4`).
 8. Untracked in the working tree (decision and spec reconciliation `6b14df2413b4e577a6d1a5a9`): `openspec/changes/remove-ondemand-fallback/`
@@ -130,8 +133,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
    `openspec/changes/archive/2026-04-14-bulk-reading-list-sync/`,
    `openspec/specs/bulk-reading-list-sync/`.
 
-Closed since last revision: the full suite has now run and passed on server2
-(`6b11c27f64d3a4881ad02352`), confirming the 17-failure repair.
+Closed since last revision: offline queue after airplane mode and network handover, and the
+purged cache folder (both checked on an emulator), and the auto-advance spec question.
 
 ## How to update this document
 
