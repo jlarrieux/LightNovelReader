@@ -479,8 +479,8 @@ public class TtsOfflineQueueTest {
         verify(connectivityManager).registerDefaultNetworkCallback(
                 any(ConnectivityManager.NetworkCallback.class));
         verify(connectivityManager, never()).registerNetworkCallback(
-                any(ConnectivityManager.NetworkCallback.class),
-                any(android.net.NetworkRequest.class));
+                any(android.net.NetworkRequest.class),
+                any(ConnectivityManager.NetworkCallback.class));
         ConnectivityManager.NetworkCallback callback = callbackRef.get();
         assertNotNull(callback);
         Network firstDefault = mock(Network.class);
