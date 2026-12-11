@@ -9,7 +9,6 @@ import com.jeannius.lightnovelreader.JeanniusLogger;
 import com.jeannius.lightnovelreader.URLHandler;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
-import java.io.File;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -18,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 public class ChapterPrefetcher {
     private static final String TAG = "ChapterPrefetcher";
@@ -28,7 +28,7 @@ public class ChapterPrefetcher {
     private final ExecutorService prefetchExecutor;
     private final AtomicInteger generation = new AtomicInteger(0);
     private volatile Future<?> activeFuture;
-    private volatile CompletableFuture<File> activeLookupFuture;
+    private volatile CompletableFuture<AudioCacheManager.CacheSnapshot> activeLookupFuture;
 
     public ChapterPrefetcher(Context context, TtsJobClient ttsClient,
                              AudioCacheManager cacheManager) {
@@ -39,6 +39,12 @@ public class ChapterPrefetcher {
     }
 
     public void prefetch(String nextLink, Set<String> synonyms, Set<String> blocklist) {
+        prefetch("", nextLink, null, synonyms, blocklist, null);
+    }
+
+    public void prefetch(String sourceChapterUrl, String nextLink, String notificationTitle,
+                         Set<String> synonyms, Set<String> blocklist,
+                         Consumer<NextChapterCandidate> onCandidate) {
         if (nextLink == null || nextLink.isEmpty()) return;
 
         cancelPrefetch();
@@ -51,7 +57,8 @@ public class ChapterPrefetcher {
 
         activeFuture = prefetchExecutor.submit(() -> {
             try {
-                runPipeline(gen, nextLink, synonyms, blocklist);
+                runPipeline(gen, sourceChapterUrl, nextLink, notificationTitle,
+                        synonyms, blocklist, onCandidate);
             } catch (CancellationException ignored) {
                 // Cancellation is expected when the reader moves to another chapter.
             } catch (Exception e) {
@@ -60,8 +67,10 @@ public class ChapterPrefetcher {
         });
     }
 
-    private void runPipeline(int gen, String nextLink, Set<String> synonyms,
-                             Set<String> blocklist) throws Exception {
+    private void runPipeline(int gen, String sourceChapterUrl, String nextLink,
+                             String notificationTitle, Set<String> synonyms,
+                             Set<String> blocklist,
+                             Consumer<NextChapterCandidate> onCandidate) throws Exception {
         if (generation.get() != gen) return;
 
         WebParserResponse response = URLHandler.getInstance()
@@ -75,9 +84,10 @@ public class ChapterPrefetcher {
 
         if (generation.get() != gen) return;
 
-        CompletableFuture<File> lookup = cachedSnapshot != null
-                ? ttsClient.revalidateCachedAudio(nextLink, cachedSnapshot, false, null)
-                : ttsClient.fetchPrerenderedAudio(text, nextLink);
+        CompletableFuture<AudioCacheManager.CacheSnapshot> lookup = cachedSnapshot != null
+                ? ttsClient.revalidateCachedAudioWithSnapshot(
+                        nextLink, cachedSnapshot, false, null)
+                : ttsClient.fetchPrerenderedAudioWithSnapshot(text, nextLink);
         synchronized (this) {
             if (generation.get() != gen) {
                 lookup.cancel(true);
@@ -87,9 +97,18 @@ public class ChapterPrefetcher {
         }
 
         try {
-            File audio = lookup.get();
-            if (generation.get() == gen && audio != null) {
+            AudioCacheManager.CacheSnapshot confirmedSnapshot = lookup.get();
+            if (generation.get() == gen && confirmedSnapshot != null) {
                 JeanniusLogger.log(TAG, "Prefetch N+1 complete: " + nextLink);
+                if (onCandidate != null && sourceChapterUrl != null
+                        && !sourceChapterUrl.isEmpty()
+                        && cacheManager.isCurrent(confirmedSnapshot)) {
+                    NextChapterCandidate candidate = new NextChapterCandidate(
+                            sourceChapterUrl, nextLink, key, confirmedSnapshot,
+                            response.getTitleAndHost(), response.chapterTitle,
+                            response.prev, response.next, notificationTitle, nextLink);
+                    onCandidate.accept(candidate);
+                }
             }
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
@@ -109,7 +128,7 @@ public class ChapterPrefetcher {
         generation.incrementAndGet();
         Future<?> f = activeFuture;
         synchronized (this) {
-            CompletableFuture<File> lookup = activeLookupFuture;
+            CompletableFuture<AudioCacheManager.CacheSnapshot> lookup = activeLookupFuture;
             activeLookupFuture = null;
             if (lookup != null) {
                 lookup.cancel(true);

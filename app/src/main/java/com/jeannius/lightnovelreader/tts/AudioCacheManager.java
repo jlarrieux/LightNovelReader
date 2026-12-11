@@ -76,10 +76,12 @@ public class AudioCacheManager implements ComponentCallbacks2 {
     static final class StoredAudio {
         final File file;
         final CacheRevision revision;
+        final CacheSnapshot snapshot;
 
-        StoredAudio(File file, CacheRevision revision) {
+        StoredAudio(File file, CacheRevision revision, CacheSnapshot snapshot) {
             this.file = file;
             this.revision = revision;
+            this.snapshot = snapshot;
         }
     }
 
@@ -171,6 +173,7 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         ensureCacheDirectory();
         File finalFile = new File(cacheDir, key + ".opus");
         CacheRevision revision;
+        StoredAudio storedAudio;
         synchronized (metaLock) {
             if (key.equals(loadedKey)) {
                 throw new IOException("cannot replace audio loaded for playback");
@@ -194,9 +197,15 @@ public class AudioCacheManager implements ComponentCallbacks2 {
             revision = new CacheRevision();
             revisions.put(key, revision);
             persistMetadata();
+            CacheSnapshot snapshot = snapshotLocked(key);
+            if (snapshot == null) {
+                throw new IOException("stored audio is unavailable: " + finalFile.getName());
+            }
+            // Capture the installed revision before size enforcement can evict it.
+            storedAudio = new StoredAudio(finalFile, revision, snapshot);
         }
         enforceSizeLimit();
-        return new StoredAudio(finalFile, revision);
+        return storedAudio;
     }
 
     public CacheSnapshot snapshot(String key) {
@@ -231,6 +240,15 @@ public class AudioCacheManager implements ComponentCallbacks2 {
             if (current == null) return null;
             loadedKey = key;
             return current;
+        }
+    }
+
+    boolean markLoadedIfCurrent(CacheSnapshot snapshot) {
+        if (snapshot == null) return false;
+        synchronized (metaLock) {
+            if (!sameSnapshot(snapshot, snapshotLocked(snapshot.key))) return false;
+            loadedKey = snapshot.key;
+            return true;
         }
     }
 

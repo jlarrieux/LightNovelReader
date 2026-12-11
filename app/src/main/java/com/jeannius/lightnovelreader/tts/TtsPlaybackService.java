@@ -81,6 +81,7 @@ public class TtsPlaybackService extends Service {
     private TtsPlaybackState playbackState = TtsPlaybackState.STOPPED;
     private String currentChapterUrl;
     private String currentCacheKey;
+    private NextChapterCandidate nextChapterCandidate;
     private AudioCacheManager audioCacheManager;
     private String novelTitle = "Light Novel Reader";
     private String chapterLabel = "Playing";
@@ -269,6 +270,11 @@ public class TtsPlaybackService extends Service {
             return;
         }
 
+        if (nextChapterCandidate != null
+                && !nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)) {
+            nextChapterCandidate = null;
+        }
+
         clearCurrentMediaItem();
         AudioCacheManager.CacheSnapshot snapshot = audioCacheManager.markLoaded(cacheKey);
         if (snapshot == null) {
@@ -366,6 +372,19 @@ public class TtsPlaybackService extends Service {
         this.audioCacheManager = manager;
     }
 
+    public boolean setNextChapterCandidate(NextChapterCandidate candidate) {
+        if (candidate == null || audioCacheManager == null
+                || !audioCacheManager.isCurrent(candidate.cacheSnapshot)) {
+            return false;
+        }
+        nextChapterCandidate = candidate;
+        return true;
+    }
+
+    public void clearNextChapterCandidate() {
+        nextChapterCandidate = null;
+    }
+
     public void setChapterInfo(String novelTitle, String chapterLabel) {
         this.novelTitle = novelTitle != null ? novelTitle : "Light Novel Reader";
         this.chapterLabel = chapterLabel != null ? chapterLabel : "Playing";
@@ -436,17 +455,85 @@ public class TtsPlaybackService extends Service {
 
     private void clearCurrentMediaItem() {
         String loadedKey = currentCacheKey;
+        clearPlayerMediaItems();
+        if (audioCacheManager != null) audioCacheManager.clearLoadedKey(loadedKey);
+    }
+
+    private void clearPlayerMediaItems() {
         if (player != null) {
             player.stop();
             player.clearMediaItems();
         }
-        if (audioCacheManager != null) audioCacheManager.clearLoadedKey(loadedKey);
     }
 
-    private void handleChapterCompletion() {
+    private void handleChapterCompletion(boolean naturalEnd) {
+        boolean endOfChapterSleep = isSleepTimerEndOfChapter;
         isSleepTimerEndOfChapter = false;
+        NextChapterCandidate candidate = nextChapterCandidate;
+        boolean sourceMatches = candidate != null
+                && candidate.sourceChapterUrl.equals(currentChapterUrl);
+        boolean shouldAdvance = naturalEnd
+                ? ChapterAutoAdvancePolicy.shouldAdvanceOnNaturalEnd(
+                        endOfChapterSleep, candidate != null, sourceMatches)
+                : ChapterAutoAdvancePolicy.shouldAdvanceOnForwardSkipToEnd();
+        if (shouldAdvance) {
+            advanceToCandidate(candidate);
+            return;
+        }
         player.stop();
         transitionToStopped();
+    }
+
+    private void advanceToCandidate(NextChapterCandidate candidate) {
+        AudioCacheManager.CacheSnapshot snapshot = candidate.cacheSnapshot;
+        if (!audioCacheManager.markLoadedIfCurrent(snapshot)) {
+            nextChapterCandidate = null;
+            Log.w(TAG, "Auto-advance cache revision is no longer available");
+            transitionToStopped();
+            return;
+        }
+
+        String oldCacheKey = currentCacheKey;
+        String nextUrl = candidate.chapterUrl;
+        String nextKey = candidate.cacheKey;
+        if (!snapshot.file.isFile()) {
+            nextChapterCandidate = null;
+            audioCacheManager.clearLoadedKey(nextKey);
+            Log.w(TAG, "Auto-advance cache file disappeared");
+            transitionToStopped();
+            return;
+        }
+
+        try {
+            clearPlayerMediaItems();
+            if (oldCacheKey != null && !oldCacheKey.equals(nextKey)) {
+                audioCacheManager.clearLoadedKey(oldCacheKey);
+            }
+            nextChapterCandidate = null;
+            currentChapterUrl = nextUrl;
+            currentCacheKey = nextKey;
+            novelTitle = candidate.notificationTitle != null
+                    && !candidate.notificationTitle.isEmpty()
+                    ? candidate.notificationTitle : "Light Novel Reader";
+            chapterLabel = candidate.notificationText != null
+                    && !candidate.notificationText.isEmpty()
+                    ? candidate.notificationText : nextUrl;
+            audioCacheManager.touchAccess(nextKey);
+            player.setMediaItem(MediaItem.fromUri(snapshot.file.toURI().toString()));
+            player.prepare();
+            updateNotification();
+            player.play();
+            onReadingPositionAdvanced(candidate);
+        } catch (RuntimeException error) {
+            nextChapterCandidate = null;
+            audioCacheManager.clearLoadedKey(nextKey);
+            Log.w(TAG, "Unable to start prefetched chapter", error);
+            transitionToStopped();
+        }
+    }
+
+    /** Hook for a future reader-position policy; this change intentionally leaves it empty. */
+    protected void onReadingPositionAdvanced(NextChapterCandidate candidate) {
     }
 
     private void skipWithinCurrentChapter(boolean skipForward) {
@@ -462,7 +549,7 @@ public class TtsPlaybackService extends Service {
         if (targetPositionMs == null) return;
 
         if (targetPositionMs == durationMs) {
-            handleChapterCompletion();
+            handleChapterCompletion(false);
         } else {
             player.seekTo(targetPositionMs);
         }
@@ -615,7 +702,7 @@ public class TtsPlaybackService extends Service {
                     break;
                 case Player.STATE_ENDED:
                     handler.removeCallbacks(progressUpdateRunnable);
-                    handleChapterCompletion();
+                    handleChapterCompletion(true);
                     break;
                 case Player.STATE_IDLE:
                     break;

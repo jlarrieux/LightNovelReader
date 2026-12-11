@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyString;
@@ -36,6 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -139,6 +141,32 @@ public class ChapterPrefetcherTest {
         String key = TtsJobClient.buildIdempotencyKey(
                 chapterUrl, text, TtsJobClient.VOICE);
         assertTrue(cacheManager.has(key));
+        assertEquals(2, server.getRequestCount());
+        assertFalse(legacyQueueFile.exists());
+    }
+
+    @Test
+    public void prefetchDeliversTheConfirmedSnapshotAndChapterMetadata() throws Exception {
+        String sourceUrl = server.url("/source").toString();
+        String chapterUrl = server.url("/chapter").toString();
+        server.enqueue(chapterResponse("Prefetched candidate text"));
+        server.enqueue(audioResponse("candidate-audio"));
+        AtomicReference<NextChapterCandidate> received = new AtomicReference<>();
+
+        prefetcher.prefetch(sourceUrl, chapterUrl, "Novel title", localhostSynonym(),
+                BLOCKLIST, received::set);
+        awaitPrefetch();
+
+        NextChapterCandidate candidate = received.get();
+        assertNotNull(candidate);
+        assertEquals(sourceUrl, candidate.sourceChapterUrl);
+        assertEquals(chapterUrl, candidate.chapterUrl);
+        assertEquals(TtsJobClient.buildIdempotencyKey(
+                chapterUrl, parseText(chapterHtml("Prefetched candidate text")),
+                TtsJobClient.VOICE), candidate.cacheKey);
+        assertTrue(cacheManager.isCurrent(candidate.cacheSnapshot));
+        assertEquals("Novel title", candidate.notificationTitle);
+        assertEquals(chapterUrl, candidate.notificationText);
         assertEquals(2, server.getRequestCount());
         assertFalse(legacyQueueFile.exists());
     }
@@ -451,7 +479,9 @@ public class ChapterPrefetcherTest {
         server.enqueue(chapterResponse("Cancellation chapter text"));
         server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
 
-        prefetcher.prefetch(chapterUrl, localhostSynonym(), BLOCKLIST);
+        AtomicReference<NextChapterCandidate> received = new AtomicReference<>();
+        prefetcher.prefetch("source-url", chapterUrl, "Novel", localhostSynonym(),
+                BLOCKLIST, received::set);
         RecordedRequest contentRequest = server.takeRequest(5, TimeUnit.SECONDS);
         RecordedRequest audioRequest = server.takeRequest(5, TimeUnit.SECONDS);
         assertNotNull(contentRequest);
@@ -462,8 +492,9 @@ public class ChapterPrefetcherTest {
         Field lookupField = ChapterPrefetcher.class.getDeclaredField("activeLookupFuture");
         lookupField.setAccessible(true);
         @SuppressWarnings("unchecked")
-        java.util.concurrent.CompletableFuture<File> lookup =
-                (java.util.concurrent.CompletableFuture<File>) lookupField.get(prefetcher);
+        java.util.concurrent.CompletableFuture<AudioCacheManager.CacheSnapshot> lookup =
+                (java.util.concurrent.CompletableFuture<AudioCacheManager.CacheSnapshot>)
+                        lookupField.get(prefetcher);
         assertNotNull(lookup);
         Future<?> prefetchTask = activePrefetch();
         prefetcher.cancelPrefetch();
@@ -475,6 +506,7 @@ public class ChapterPrefetcherTest {
         server.shutdown();
 
         assertEquals(2, server.getRequestCount());
+        assertNull(received.get());
         assertFalse(legacyQueueFile.exists());
         assertNoJobSubmission();
     }

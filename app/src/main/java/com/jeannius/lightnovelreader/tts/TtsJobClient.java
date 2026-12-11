@@ -247,6 +247,11 @@ public class TtsJobClient {
     }
 
     public CompletableFuture<File> fetchPrerenderedAudio(String text, String chapterUrl) {
+        return fileView(fetchPrerenderedAudioWithSnapshot(text, chapterUrl));
+    }
+
+    public CompletableFuture<AudioCacheManager.CacheSnapshot> fetchPrerenderedAudioWithSnapshot(
+            String text, String chapterUrl) {
         String idempotencyKey = buildIdempotencyKey(chapterUrl, text, VOICE);
         PrerenderFuture future = new PrerenderFuture();
         trackFuture(future);
@@ -266,6 +271,13 @@ public class TtsJobClient {
                                                          AudioCacheManager.CacheSnapshot snapshot,
                                                          boolean playback,
                                                          CachedReplacementGate replacementGate) {
+        return fileView(revalidateCachedAudioWithSnapshot(
+                chapterUrl, snapshot, playback, replacementGate));
+    }
+
+    public CompletableFuture<AudioCacheManager.CacheSnapshot> revalidateCachedAudioWithSnapshot(
+            String chapterUrl, AudioCacheManager.CacheSnapshot snapshot, boolean playback,
+            CachedReplacementGate replacementGate) {
         RevalidationFuture future = new RevalidationFuture();
         future.startedAtNanos = monotonicClock.getAsLong();
         trackFuture(future);
@@ -275,13 +287,26 @@ public class TtsJobClient {
         }
         if (offlineQueue.getConnectivityState() !=
                 TtsOfflineQueue.ConnectivityState.CONNECTED) {
-            completeWithCurrentCache(future, snapshot.key, "offline_cached");
+            completeWithCurrentCache(future, snapshot, "offline_cached");
             return future;
         }
         ExecutorService executor = playback ? playbackRevalidationExecutor : ioExecutor;
         executor.execute(() -> runCachedRevalidation(
                 chapterUrl, snapshot, playback, replacementGate, future));
         return future;
+    }
+
+    private static CompletableFuture<File> fileView(
+            CompletableFuture<AudioCacheManager.CacheSnapshot> snapshotFuture) {
+        FileResultFuture fileFuture = new FileResultFuture(snapshotFuture);
+        snapshotFuture.whenComplete((snapshot, error) -> {
+            if (error != null) {
+                fileFuture.completeExceptionally(error);
+            } else {
+                fileFuture.complete(snapshot == null ? null : snapshot.file);
+            }
+        });
+        return fileFuture;
     }
 
     private void runCachedRevalidation(String chapterUrl,
@@ -296,7 +321,7 @@ public class TtsJobClient {
             String cachedDigest = sha256File(snapshot.file, future);
             if (cachedDigest == null || future.isCancelled()) return;
             if (!audioCacheManager.isCurrent(snapshot)) {
-                completeWithCurrentCache(future, snapshot.key, "stale_before_request");
+                completeWithCurrentCache(future, snapshot, "stale_before_request");
                 return;
             }
 
@@ -310,7 +335,7 @@ public class TtsJobClient {
             Response response = executeCachedRequest(conditionalRequest, future,
                     playback, budgetStart);
             if (response == null) {
-                completeWithCurrentCache(future, snapshot.key, "header_timeout");
+                completeWithCurrentCache(future, snapshot, "header_timeout");
                 return;
             }
             Runnable afterHeaders = afterCachedResponseHeadersForTesting;
@@ -321,13 +346,13 @@ public class TtsJobClient {
                         && validator.equals(response.header("ETag"));
                 response.close();
                 if (exactValidator) {
-                    completeWithCurrentCache(future, snapshot.key, "not_modified");
+                    completeWithCurrentCache(future, snapshot, "not_modified");
                     return;
                 }
                 Request retry = new Request.Builder().url(baseUrl).build();
                 response = executeCachedRequest(retry, future, playback, budgetStart);
                 if (response == null) {
-                    completeWithCurrentCache(future, snapshot.key, "retry_header_timeout");
+                    completeWithCurrentCache(future, snapshot, "retry_header_timeout");
                     return;
                 }
                 afterHeaders = afterCachedResponseHeadersForTesting;
@@ -337,7 +362,7 @@ public class TtsJobClient {
             try (Response received = response) {
                 if (future.isCancelled()) return;
                 if (received.code() != 200 || received.body() == null) {
-                    completeWithCurrentCache(future, snapshot.key, "unusable_response");
+                    completeWithCurrentCache(future, snapshot, "unusable_response");
                     return;
                 }
                 List<String> etags = received.headers("ETag");
@@ -346,12 +371,12 @@ public class TtsJobClient {
                 String expectedDigest = etagPresent ? parseStrongAudioEtag(responseEtag) : null;
                 if ((etagPresent && expectedDigest == null)
                         || !isAudioContentType(received.header("Content-Type"))) {
-                    completeWithCurrentCache(future, snapshot.key, "invalid_headers");
+                    completeWithCurrentCache(future, snapshot, "invalid_headers");
                     return;
                 }
                 long expectedLength = contentLength(received);
                 if (expectedLength == INVALID_CONTENT_LENGTH) {
-                    completeWithCurrentCache(future, snapshot.key, "invalid_content_length");
+                    completeWithCurrentCache(future, snapshot, "invalid_content_length");
                     return;
                 }
 
@@ -363,11 +388,11 @@ public class TtsJobClient {
                 if (tempFile.length() == 0 ||
                         (expectedLength >= 0 && tempFile.length() != expectedLength) ||
                         (expectedDigest != null && !expectedDigest.equals(downloadedDigest))) {
-                    completeWithCurrentCache(future, snapshot.key, "invalid_body");
+                    completeWithCurrentCache(future, snapshot, "invalid_body");
                     return;
                 }
                 if (cachedDigest.equals(downloadedDigest)) {
-                    completeWithCurrentCache(future, snapshot.key, "same_audio");
+                    completeWithCurrentCache(future, snapshot, "same_audio");
                     return;
                 }
 
@@ -376,7 +401,7 @@ public class TtsJobClient {
                 boolean keyIsLoaded = audioCacheManager.isLoaded(snapshot.key);
                 if (CachedPlaybackCoordinator.skipLoadedPrefetchReplacement(
                         playback, keyIsLoaded)) {
-                    completeWithCurrentCache(future, snapshot.key, "loaded_prefetch");
+                    completeWithCurrentCache(future, snapshot, "loaded_prefetch");
                     return;
                 }
                 CachedPlaybackCoordinator.ReleaseOperation release =
@@ -394,7 +419,7 @@ public class TtsJobClient {
                                                 snapshot, verifiedTempFile);
                                 if (replacement.committed) {
                                     future.logOutcome("replaced", monotonicClock.getAsLong());
-                                    future.complete(replacement.snapshot.file);
+                                    future.complete(replacement.snapshot);
                                 }
                                 return replacement;
                             }
@@ -405,14 +430,14 @@ public class TtsJobClient {
                     Runnable afterCommit = afterCachedReplacementCommitForTesting;
                     if (afterCommit != null) afterCommit.run();
                 } else if (result.snapshot != null) {
-                    completeRevalidation(future, result.snapshot.file, "stale_current");
+                    completeWithCurrentCache(future, snapshot, "stale_current");
                 } else {
                     completeRevalidationNotReady(future, "stale_missing");
                 }
             }
         } catch (Exception error) {
             if (!future.isCancelled()) {
-                completeWithCurrentCache(future, snapshot.key,
+                completeWithCurrentCache(future, snapshot,
                         error instanceof SocketTimeoutException ? "network_timeout" : "fetch_failed",
                         error.getClass().getSimpleName());
             }
@@ -534,27 +559,35 @@ public class TtsJobClient {
         return hex.toString();
     }
 
-    private void completeWithCurrentCache(RevalidationFuture future, String key, String outcome) {
-        completeWithCurrentCache(future, key, outcome, null);
+    private void completeWithCurrentCache(RevalidationFuture future,
+                                          AudioCacheManager.CacheSnapshot snapshot,
+                                          String outcome) {
+        completeWithCurrentCache(future, snapshot, outcome, null);
     }
 
-    private void completeWithCurrentCache(RevalidationFuture future, String key, String outcome,
-                                          String exceptionClass) {
-        AudioCacheManager.CacheSnapshot current = audioCacheManager.snapshot(key);
-        if (current == null) completeRevalidationNotReady(future, "not_ready", exceptionClass);
-        else completeRevalidation(future, current.file, outcome, exceptionClass);
+    private void completeWithCurrentCache(RevalidationFuture future,
+                                          AudioCacheManager.CacheSnapshot snapshot,
+                                          String outcome, String exceptionClass) {
+        if (!audioCacheManager.isCurrent(snapshot)) {
+            completeRevalidationNotReady(future, "not_ready", exceptionClass);
+        } else {
+            completeRevalidation(future, snapshot, outcome, exceptionClass);
+        }
     }
 
-    private void completeRevalidation(RevalidationFuture future, File file, String outcome) {
-        completeRevalidation(future, file, outcome, null);
+    private void completeRevalidation(RevalidationFuture future,
+                                      AudioCacheManager.CacheSnapshot snapshot,
+                                      String outcome) {
+        completeRevalidation(future, snapshot, outcome, null);
     }
 
-    private void completeRevalidation(RevalidationFuture future, File file, String outcome,
-                                      String exceptionClass) {
+    private void completeRevalidation(RevalidationFuture future,
+                                      AudioCacheManager.CacheSnapshot snapshot,
+                                      String outcome, String exceptionClass) {
         synchronized (future) {
             if (future.isCancelled()) return;
             future.logOutcome(outcome, monotonicClock.getAsLong(), exceptionClass);
-            future.complete(file);
+            future.complete(snapshot);
         }
     }
 
@@ -571,7 +604,8 @@ public class TtsJobClient {
         }
     }
 
-    private final class RevalidationFuture extends CompletableFuture<File> {
+    private final class RevalidationFuture
+            extends CompletableFuture<AudioCacheManager.CacheSnapshot> {
         private volatile Call activeCall;
         private volatile long startedAtNanos;
         private final AtomicBoolean logged = new AtomicBoolean();
@@ -608,7 +642,8 @@ public class TtsJobClient {
         }
     }
 
-    private static final class PrerenderFuture extends CompletableFuture<File> {
+    private static final class PrerenderFuture
+            extends CompletableFuture<AudioCacheManager.CacheSnapshot> {
         private volatile Call activeCall;
 
         void attachCall(Call call) {
@@ -628,8 +663,23 @@ public class TtsJobClient {
         }
     }
 
+    private static final class FileResultFuture extends CompletableFuture<File> {
+        private final CompletableFuture<AudioCacheManager.CacheSnapshot> source;
+
+        FileResultFuture(CompletableFuture<AudioCacheManager.CacheSnapshot> source) {
+            this.source = source;
+        }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            boolean cancelled = super.cancel(mayInterruptIfRunning);
+            if (cancelled) source.cancel(mayInterruptIfRunning);
+            return cancelled;
+        }
+    }
+
     private void runPrerenderLookup(String chapterUrl, String idempotencyKey,
-                                    CompletableFuture<File> future) {
+                                    CompletableFuture<AudioCacheManager.CacheSnapshot> future) {
         ioExecutor.execute(() -> {
             File outFile = null;
             try {
@@ -690,7 +740,8 @@ public class TtsJobClient {
      * failure. Honors future.isCancelled() on every 8192-byte copy-loop iteration.
      */
     private void handle200Response(Response response, String chapterUrl, String idempotencyKey,
-                                   File outFile, CompletableFuture<File> future) {
+                                   File outFile,
+                                   CompletableFuture<AudioCacheManager.CacheSnapshot> future) {
         if (response.body() == null) {
             JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (200, null body) for " + chapterUrl);
             completeNotReady(future);
@@ -758,7 +809,7 @@ public class TtsJobClient {
             if (afterCommit != null) afterCommit.run();
             boolean completed;
             synchronized (future) {
-                completed = future.complete(stored.file);
+                completed = future.complete(stored.snapshot);
             }
             if (!completed) {
                 try {
@@ -773,7 +824,7 @@ public class TtsJobClient {
         }
     }
 
-    private static void completeNotReady(CompletableFuture<File> future) {
+    private static void completeNotReady(CompletableFuture<?> future) {
         if (future.isCancelled()) return;
         future.completeExceptionally(new TtsNotReadyException());
     }

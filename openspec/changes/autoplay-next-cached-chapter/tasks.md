@@ -2,7 +2,7 @@
 
 ## Tasks
 
-- [ ] 1. Carry one confirmed cached-audio revision from prefetch to the reader.
+- [x] 1. Carry one confirmed cached-audio revision from prefetch to the reader.
   Extend the existing `TtsJobClient` cache and prerender lookup paths to return
   the exact `AudioCacheManager.CacheSnapshot` they confirmed while preserving
   existing callers. Have `ChapterPrefetcher` produce one immutable candidate
@@ -13,7 +13,7 @@
   or add work at chapter end. If no current local audio revision is confirmed,
   deliver no candidate and preserve the existing stop behavior.
 
-- [ ] 2. Wire reader ownership and natural completion through the service.
+- [x] 2. Wire reader ownership and natural completion through the service.
   Add a JVM-testable reader handoff state object and use it from
   `ReaderFragment` to bind candidate delivery to the current load generation
   and source/next URL pair. Discard stale results, retain at most one candidate
@@ -38,7 +38,7 @@
   forward-skip-to-end on its existing stop path, without auto-advance. Do not
   persist candidates across service recreation or process death.
 
-- [ ] 3. Add JVM regression coverage and align the server2 result gate.
+- [x] 3. Add JVM regression coverage and align the server2 result gate.
   Cover exact-snapshot claims and loaded-file protection, prefetch candidate
   creation and invalidation, reader-generation and pending-delivery behavior,
   natural-end sleep/source decisions, cache disappearance or same-key
@@ -47,7 +47,7 @@
   `MIN_EXECUTED_TESTS` to that exact count. Verification for this change is
   limited to JVM unit tests; the full suite is run by the Overlord on server2.
 
-- [ ] 4. Document the shipped behavior in the README.
+- [x] 4. Document the shipped behavior in the README.
   Describe one-chapter cached-audio auto-advance and the reader-position
   boundary without suggesting playlist behavior or synthesis submission.
 
@@ -75,5 +75,7 @@
 ## Verification
 
 Do not run Gradle, tests, an emulator, or adb on the laptop. No code has been
-compiled as part of this change so far. The Overlord runs the full JVM unit
+compiled or tested as part of this change. The reviewed source inventory now
+contains 272 declared app unit-test methods, and `scripts/server2_result_gate.py`
+requires 272 executed, non-skipped tests. The Overlord runs the full JVM unit
 suite on server2 from the implementation commit.

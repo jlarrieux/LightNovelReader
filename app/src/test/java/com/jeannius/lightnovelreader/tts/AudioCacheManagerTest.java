@@ -716,6 +716,42 @@ public class AudioCacheManagerTest {
         assertNull(mgr.snapshot("key"));
     }
 
+    @Test
+    public void markLoadedIfCurrentProtectsTheConfirmedSnapshot() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("confirmed-audio"));
+        AudioCacheManager.CacheSnapshot confirmed = mgr.snapshot("key");
+
+        assertTrue(mgr.markLoadedIfCurrent(confirmed));
+        assertTrue(mgr.isLoaded("key"));
+        assertFalse(mgr.removeAudio("key"));
+        assertTrue(confirmed.file.exists());
+    }
+
+    @Test
+    public void markLoadedIfCurrentRejectsSameKeyReplacement() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("before"));
+        AudioCacheManager.CacheSnapshot confirmed = mgr.snapshot("key");
+        mgr.storeAudio("key", writeTempAudio("replacement"));
+
+        assertFalse(mgr.markLoadedIfCurrent(confirmed));
+        assertFalse(mgr.isLoaded("key"));
+        assertArrayEquals("replacement".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(new File(cacheDir, "key.opus").toPath()));
+    }
+
+    @Test
+    public void markLoadedIfCurrentRejectsMissingFile() throws Exception {
+        AudioCacheManager mgr = new AudioCacheManager(cacheDir, metaFile, 1024);
+        mgr.storeAudio("key", writeTempAudio("audio"));
+        AudioCacheManager.CacheSnapshot confirmed = mgr.snapshot("key");
+        assertTrue(confirmed.file.delete());
+
+        assertFalse(mgr.markLoadedIfCurrent(confirmed));
+        assertFalse(mgr.isLoaded("key"));
+    }
+
     // ============================================================
     // Helpers
     // ============================================================

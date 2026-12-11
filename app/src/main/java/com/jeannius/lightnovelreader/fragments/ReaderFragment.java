@@ -51,6 +51,8 @@ import com.jeannius.lightnovelreader.tts.AudioCacheManager;
 import com.jeannius.lightnovelreader.tts.CachedPlaybackCoordinator;
 import com.jeannius.lightnovelreader.tts.TtsJobClient;
 import com.jeannius.lightnovelreader.tts.ChapterPrefetcher;
+import com.jeannius.lightnovelreader.tts.NextChapterCandidate;
+import com.jeannius.lightnovelreader.tts.ReaderChapterHandoff;
 import com.jeannius.lightnovelreader.tts.TtsOfflineQueue;
 import com.jeannius.lightnovelreader.tts.TtsPlaybackService;
 import com.jeannius.lightnovelreader.tts.TtsPlaybackState;
@@ -118,6 +120,8 @@ public class ReaderFragment extends Fragment {
     private TtsProviderManager ttsProviderManager;
     private TtsOfflineQueue.StateListener stateListener;
     private ChapterPrefetcher prefetcher;
+    private final ReaderChapterHandoff chapterHandoff = new ReaderChapterHandoff();
+    private boolean clearServiceCandidateOnBind;
     private ReadingPositionSyncClient syncClient;
 
     private TtsPlaybackService playbackService;
@@ -155,6 +159,10 @@ public class ReaderFragment extends Fragment {
             if (speedButton != null) {
                 speedButton.setText(TtsPlaybackService.formatSpeed(playbackService.getSpeed()));
             }
+            if (clearServiceCandidateOnBind) {
+                playbackService.clearNextChapterCandidate();
+                clearServiceCandidateOnBind = false;
+            }
             playbackStateListener = new PlaybackStateListener() {
                 @Override
                 public void onPlaybackStateChanged(TtsPlaybackState state, String chapterUrl) {
@@ -169,6 +177,7 @@ public class ReaderFragment extends Fragment {
             };
             playbackService.addPlaybackStateListener(playbackStateListener);
             restorePlaybackUI();
+            deliverPendingCandidateToService();
             playPendingAudioWhenServiceConnected();
         }
         @Override
@@ -256,7 +265,7 @@ public class ReaderFragment extends Fragment {
                     client.getOfflineQueue().getState(currentLink);
             updateTtsStatusDisplay(initialState);
         }
-        prefetcher = new ChapterPrefetcher(requireContext(), client, client.getAudioCacheManager());
+        ensurePrefetcher();
         syncClient = new ReadingPositionSyncClient(requireContext(),
                 TtsServerConfig.getInstance(requireContext()).getBaseUrl());
 
@@ -418,6 +427,53 @@ public class ReaderFragment extends Fragment {
         freeNovelSynonyms = loadSetFromLocal(FREE_WEB_NOVEL_SYNONYMS, getContext());
         blockedStringsSet = loadSetFromLocal(BLOCKED_STRINGS, getContext());
     }
+
+    private ChapterPrefetcher ensurePrefetcher() {
+        if (prefetcher == null) {
+            TtsJobClient client = TtsJobClient.getInstance(requireContext());
+            prefetcher = new ChapterPrefetcher(
+                    requireContext(), client, client.getAudioCacheManager());
+        }
+        return prefetcher;
+    }
+
+    private void clearCandidateBeforeExplicitNavigation() {
+        chapterHandoff.invalidate();
+        if (prefetcher != null) prefetcher.cancelPrefetch();
+        if (serviceBound && playbackService != null) {
+            playbackService.clearNextChapterCandidate();
+            clearServiceCandidateOnBind = false;
+        } else {
+            clearServiceCandidateOnBind = true;
+        }
+    }
+
+    private void offerPrefetchedCandidate(long loadGeneration,
+                                          NextChapterCandidate candidate) {
+        if (!isAdded()) return;
+        android.app.Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (!isAdded() || !chapterHandoff.acceptCandidate(loadGeneration, candidate)) {
+                return;
+            }
+            deliverPendingCandidateToService();
+        });
+    }
+
+    private void deliverPendingCandidateToService() {
+        if (!serviceBound || playbackService == null) return;
+        NextChapterCandidate candidate = chapterHandoff.pendingCandidate();
+        if (candidate == null) return;
+        long loadGeneration = chapterHandoff.pendingGeneration();
+        if (!chapterHandoff.isCurrent(loadGeneration, candidate.sourceChapterUrl,
+                candidate.chapterUrl)) {
+            chapterHandoff.completeDelivery(candidate);
+            return;
+        }
+        playbackService.setNextChapterCandidate(candidate);
+        chapterHandoff.completeDelivery(candidate);
+    }
     
     private void loadNovelContent() {
         cancelCachedPlayCheck();
@@ -433,6 +489,15 @@ public class ReaderFragment extends Fragment {
             toastUser(String.format("%s is not a valid URL", url));
             return;
         }
+
+        long loadGeneration = chapterHandoff.beginLoad(url);
+        if (prefetcher != null) prefetcher.cancelPrefetch();
+        if (serviceBound && playbackService != null) {
+            playbackService.clearNextChapterCandidate();
+            clearServiceCandidateOnBind = false;
+        } else {
+            clearServiceCandidateOnBind = true;
+        }
         
         // Show loading spinner and hide text
         loadingLayout.setVisibility(View.VISIBLE);
@@ -445,7 +510,7 @@ public class ReaderFragment extends Fragment {
         future.thenAccept(webParserResponse -> {
             if (!isAdded()) return;
             getActivity().runOnUiThread(() -> {
-                if (!isAdded()) return;
+                if (!isAdded() || !chapterHandoff.isCurrentLoad(loadGeneration, url)) return;
                 // Hide loading spinner and show text
                 loadingLayout.setVisibility(View.GONE);
                 fullTextEditText.setVisibility(View.VISIBLE);
@@ -483,8 +548,12 @@ public class ReaderFragment extends Fragment {
                     JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
                 }
 
-                if (prefetcher != null && nextLink != null && !nextLink.isEmpty()) {
-                    prefetcher.prefetch(nextLink, freeNovelSynonyms, blockedStringsSet);
+                chapterHandoff.setNextChapter(loadGeneration, url, nextLink);
+                if (nextLink != null && !nextLink.isEmpty()) {
+                    ensurePrefetcher();
+                    prefetcher.prefetch(url, nextLink, titleAndHost,
+                            freeNovelSynonyms, blockedStringsSet,
+                            candidate -> offerPrefetchedCandidate(loadGeneration, candidate));
                 }
 
                 if (syncClient != null && currentLink != null && !currentLink.isEmpty()
@@ -519,7 +588,7 @@ public class ReaderFragment extends Fragment {
         }).exceptionally(ex -> {
             if (!isAdded()) return null;
             getActivity().runOnUiThread(() -> {
-                if (!isAdded()) return;
+                if (!isAdded() || !chapterHandoff.isCurrentLoad(loadGeneration, url)) return;
                 launchTtsAfterLoad = false;
 
                 loadingLayout.setVisibility(View.GONE);
@@ -707,6 +776,7 @@ public class ReaderFragment extends Fragment {
         if (nextLink == null || nextLink.length() == 0) {
             toastUser("No next link");
         } else {
+            clearCandidateBeforeExplicitNavigation();
             if (serviceBound && playbackService != null
                     && playbackService.getPlaybackState() != TtsPlaybackState.STOPPED) {
                 playbackService.stop();
@@ -725,6 +795,7 @@ public class ReaderFragment extends Fragment {
         if (previousLink == null || previousLink.length() == 0) {
             toastUser("No previous link");
         } else {
+            clearCandidateBeforeExplicitNavigation();
             if (serviceBound && playbackService != null
                     && playbackService.getPlaybackState() != TtsPlaybackState.STOPPED) {
                 playbackService.stop();
@@ -1053,6 +1124,7 @@ public class ReaderFragment extends Fragment {
     @Override
     public void onDestroyView() {
         cancelCachedPlayCheck();
+        chapterHandoff.invalidate();
         pendingPlaybackChapterUrl = null;
         pendingPlaybackCacheKey = null;
         if (prefetcher != null) {

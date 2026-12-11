@@ -144,6 +144,23 @@ public class TtsJobClientPrerenderTest {
     }
 
     @Test
+    public void prerenderedSnapshotResultIsTheRevisionInstalledByTheLookup() throws Exception {
+        byte[] audio = "revision-bound-audio".getBytes(StandardCharsets.UTF_8);
+        server.enqueue(audioResponse(audio));
+
+        AudioCacheManager.CacheSnapshot confirmed = client
+                .fetchPrerenderedAudioWithSnapshot(SAMPLE_TEXT, SAMPLE_CHAPTER)
+                .get(5, TimeUnit.SECONDS);
+
+        String key = TtsJobClient.buildIdempotencyKey(
+                SAMPLE_CHAPTER, SAMPLE_TEXT, TtsJobClient.VOICE);
+        assertNotNull(confirmed);
+        assertEquals(key, confirmed.key);
+        assertTrue(cacheManager.isCurrent(confirmed));
+        assertSame(confirmed.token, cacheManager.snapshot(key).token);
+    }
+
+    @Test
     public void prerenderedHitRecreatesPurgedCacheDirectory() throws Exception {
         byte[] oldBytes = "vanished-audio".getBytes(StandardCharsets.UTF_8);
         AudioCacheManager.CacheSnapshot vanished = storeCached("vanished", oldBytes);
@@ -183,6 +200,37 @@ public class TtsJobClientPrerenderTest {
         assertEquals(etag, request.getHeader("If-None-Match"));
         assertEquals(1, server.getRequestCount());
         assertEquals(0, lookupTemps().length);
+    }
+
+    @Test
+    public void cachedSnapshotRevalidationReturnsTheExact304Revision() throws Exception {
+        AudioCacheManager.CacheSnapshot snapshot = storeCached(
+                "exact-304", "unchanged-audio".getBytes(StandardCharsets.UTF_8));
+        server.enqueue(new MockResponse().setResponseCode(304)
+                .setHeader("ETag", strongEtag(Files.readAllBytes(snapshot.file.toPath()))));
+
+        AudioCacheManager.CacheSnapshot confirmed = client
+                .revalidateCachedAudioWithSnapshot(SAMPLE_CHAPTER, snapshot, false, null)
+                .get(5, TimeUnit.SECONDS);
+
+        assertSame(snapshot, confirmed);
+        assertTrue(cacheManager.isCurrent(confirmed));
+    }
+
+    @Test
+    public void replacementRevalidationReturnsItsCommittedSnapshot() throws Exception {
+        byte[] original = "old-cached-audio".getBytes(StandardCharsets.UTF_8);
+        byte[] replacement = "verified-new-audio".getBytes(StandardCharsets.UTF_8);
+        AudioCacheManager.CacheSnapshot snapshot = storeCached("replace-snapshot", original);
+        server.enqueue(audioResponse(replacement, strongEtag(replacement)));
+
+        AudioCacheManager.CacheSnapshot confirmed = client
+                .revalidateCachedAudioWithSnapshot(SAMPLE_CHAPTER, snapshot, false, null)
+                .get(5, TimeUnit.SECONDS);
+
+        assertTrue(cacheManager.isCurrent(confirmed));
+        assertNotSame(snapshot.token, confirmed.token);
+        assertArrayEquals(replacement, Files.readAllBytes(confirmed.file.toPath()));
     }
 
     @Test
@@ -398,7 +446,7 @@ public class TtsJobClientPrerenderTest {
     }
 
     @Test
-    public void staleSnapshotExactEtag304ReturnsCurrentEntryWithoutBody() throws Exception {
+    public void staleSnapshotExactEtag304DoesNotBlessAReplacement() throws Exception {
         byte[] oldBytes = "captured-old-audio".getBytes(StandardCharsets.UTF_8);
         byte[] currentBytes = "concurrent-current-audio".getBytes(StandardCharsets.UTF_8);
         AudioCacheManager.CacheSnapshot captured = storeCached("stale-304", oldBytes);
@@ -406,11 +454,10 @@ public class TtsJobClientPrerenderTest {
         client.afterCachedResponseHeadersForTesting = () -> storeCachedUnchecked(
                 captured.key, currentBytes);
 
-        File selected = client.revalidateCachedAudio(
-                SAMPLE_CHAPTER, captured, false, null).get(5, TimeUnit.SECONDS);
+        assertNotReady(client.revalidateCachedAudio(
+                SAMPLE_CHAPTER, captured, false, null));
 
-        assertEquals(captured.file.getCanonicalFile(), selected.getCanonicalFile());
-        assertArrayEquals(currentBytes, Files.readAllBytes(selected.toPath()));
+        assertArrayEquals(currentBytes, Files.readAllBytes(captured.file.toPath()));
         assertEquals(1, server.getRequestCount());
         assertEquals(0, lookupTemps().length);
     }
@@ -435,7 +482,7 @@ public class TtsJobClientPrerenderTest {
     }
 
     @Test
-    public void staleSnapshotSameDigest200ReturnsCurrentEntryWithoutReplacement() throws Exception {
+    public void staleSnapshotSameDigest200DoesNotBlessAReplacement() throws Exception {
         byte[] oldBytes = "captured-same-audio".getBytes(StandardCharsets.UTF_8);
         byte[] currentBytes = "concurrent-newer-audio".getBytes(StandardCharsets.UTF_8);
         AudioCacheManager.CacheSnapshot captured = storeCached("stale-same", oldBytes);
@@ -443,11 +490,10 @@ public class TtsJobClientPrerenderTest {
         client.afterCachedResponseHeadersForTesting = () -> storeCachedUnchecked(
                 captured.key, currentBytes);
 
-        File selected = client.revalidateCachedAudio(
-                SAMPLE_CHAPTER, captured, false, null).get(5, TimeUnit.SECONDS);
+        assertNotReady(client.revalidateCachedAudio(
+                SAMPLE_CHAPTER, captured, false, null));
 
-        assertEquals(captured.file.getCanonicalFile(), selected.getCanonicalFile());
-        assertArrayEquals(currentBytes, Files.readAllBytes(selected.toPath()));
+        assertArrayEquals(currentBytes, Files.readAllBytes(captured.file.toPath()));
         assertEquals(currentBytes.length, cacheManager.getTotalSize());
     }
 
@@ -470,7 +516,7 @@ public class TtsJobClientPrerenderTest {
     }
 
     @Test
-    public void staleSnapshotReplacementCommitReturnsCurrentEntryAndKeepsConcurrentFile()
+    public void staleSnapshotReplacementCommitDoesNotBlessConcurrentFile()
             throws Exception {
         byte[] oldBytes = "captured-old-audio".getBytes(StandardCharsets.UTF_8);
         byte[] responseBytes = "verified-response-audio".getBytes(StandardCharsets.UTF_8);
@@ -480,11 +526,10 @@ public class TtsJobClientPrerenderTest {
         client.afterCachedResponseHeadersForTesting = () -> storeCachedUnchecked(
                 captured.key, concurrentBytes);
 
-        File selected = client.revalidateCachedAudio(
-                SAMPLE_CHAPTER, captured, false, null).get(5, TimeUnit.SECONDS);
+        assertNotReady(client.revalidateCachedAudio(
+                SAMPLE_CHAPTER, captured, false, null));
 
-        assertEquals(captured.file.getCanonicalFile(), selected.getCanonicalFile());
-        assertArrayEquals(concurrentBytes, Files.readAllBytes(selected.toPath()));
+        assertArrayEquals(concurrentBytes, Files.readAllBytes(captured.file.toPath()));
         assertEquals(concurrentBytes.length, cacheManager.getTotalSize());
         assertEquals(0, lookupTemps().length);
     }
