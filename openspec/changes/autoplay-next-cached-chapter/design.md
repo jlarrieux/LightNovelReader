@@ -27,6 +27,8 @@ carry one immutable candidate with:
 - the source chapter URL whose parser result supplied the next link;
 - the next chapter URL and the key computed by the prefetcher;
 - the exact `AudioCacheManager.CacheSnapshot` confirmed by that cache operation;
+- the next chapter's parsed `titleAndHost`, previous link, and next link,
+  retained as metadata for a possible later saved-position policy;
 - the novel title and chapter display text already used by the playback
   notification.
 
@@ -91,6 +93,13 @@ the candidate cannot be used. Do not call `markLoaded(key)` at transition:
 that method looks up whichever revision is current then and would accept a
 replacement made after prefetch.
 
+After a successful advance, the service calls its single
+`onReadingPositionAdvanced(candidate)` seam. Its default implementation is a
+no-op. It is called nowhere on sleep, skip-to-end, stale or missing cache, or
+any other unsuccessful transition. The candidate's parsed title and neighbor
+links make a later saved-position policy possible, but this change does not
+connect the seam to reader-position writes.
+
 After the atomic claim, the existing loaded-key checks protect the chosen file:
 cache replacement and eviction already reject the loaded key. The service
 releases the old chapter's loaded key as it replaces the ended media item and
@@ -133,6 +142,37 @@ content-load path, not playback callbacks. The reader remains on the last
 chapter it loaded while the audio may be one chapter ahead. No next-next
 prefetch is started from the service. This avoids changing the reading screen
 or synced bookmark as a side effect of audio playback.
+
+## If the saved position must follow the audio
+
+That would be a separate, explicitly chosen behavior. The candidate already
+contains the next chapter's parsed `titleAndHost`, previous link, and next
+link, and `TtsPlaybackService.onReadingPositionAdvanced(candidate)` provides
+one no-op-by-default seam after a successful transition. Wiring that seam
+would be owned by `ReaderFragment`: it would save the candidate URL through
+`saveTitleCurrentLink`, update `currentLinkFileName`, `previousLinkFileName`,
+and `nextLinkFileName`, and call `ReadingPositionSyncClient.syncPosition()`
+with the candidate chapter and links. The reader view, URL field, displayed
+chapter, and in-memory navigation would remain on the old chapter.
+
+The future write wiring would touch `ReaderFragment.java` and add focused
+fragment tests for those writes and for leaving the visible chapter unchanged.
+The supporting handoff changes belong in the candidate/`ChapterPrefetcher.java`
+tests and `TtsPlaybackService.java` completion tests, covering metadata
+carry-through, the no-op default, and that the seam runs only after a
+successful advance. `ReadingPositionSyncClient` needs no new transport path;
+its existing client tests can cover the supplied values.
+
+If the fragment is destroyed, the service can keep only the latest successful
+advance as a pending in-memory position event. A newly bound fragment can
+consume it and perform its own file, database, and sync writes; until then,
+the saved position stays where it was. A process death before that fragment
+reconnects would lose this pending event unless a later change adds durable
+recovery. While the old chapter remains onscreen, saved local/database
+position and eventually the server position may point at the audio chapter,
+while `ReaderFragment.currentLink`, its URL and text, and its visible
+navigation still describe the old chapter. A failed or delayed sync can also
+leave the server behind the locally saved position.
 
 ## Sleep and forward skip
 

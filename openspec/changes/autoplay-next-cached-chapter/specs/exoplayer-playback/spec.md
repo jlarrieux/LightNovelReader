@@ -39,7 +39,7 @@ If the candidate source does not match the chapter that ended, the service SHALL
 - **AND** the service stops the ended chapter while a candidate for another loaded chapter remains eligible only for a later play of its matching source
 
 ### Requirement: Handoff lifetime and reader-position boundary
-An in-flight or fragment-pending candidate SHALL be invalidated when a new reader load or explicit chapter navigation makes its captured reader-load identity stale. If the reader view is destroyed before the service accepts the candidate, the fragment SHALL discard it. Once accepted, the service owns the candidate independently of the fragment and SHALL retain it while its foreground playback continues, including when the app backgrounds or the fragment unbinds. The candidate is in-memory state and is not restored after process death or service recreation.
+An in-flight or fragment-pending candidate SHALL be invalidated when a new reader load or explicit chapter navigation makes its captured reader-load identity stale. On a new reader load or explicit chapter navigation, `ReaderFragment` SHALL also clear any accepted service candidate when `TtsPlaybackService` is bound, so the prior reader position cannot authorize a later auto-advance. If the reader view is destroyed before the service accepts the candidate, the fragment SHALL discard it. Once accepted, the service owns the candidate independently of the fragment and SHALL retain it while its foreground playback continues, including when the app backgrounds or the fragment unbinds. Unbinding or destroying the fragment alone SHALL NOT clear an accepted service candidate. The candidate is in-memory state and is not restored after process death or service recreation.
 
 Auto-advance SHALL update service playback and the existing notification chapter metadata, but SHALL NOT navigate the reader, replace `ReaderFragment`'s loaded chapter URL or visible chapter content, update the locally saved reading position, or call `ReadingPositionSyncClient.syncPosition()`. Reading-position sync continues to describe the last chapter successfully loaded by the reader; playback progress and the service notification describe the chapter currently playing.
 
@@ -48,6 +48,13 @@ Auto-advance SHALL update service playback and the existing notification chapter
 - **THEN** it discards the pending candidate and no auto-advance occurs from that candidate
 - **WHEN** the service already accepted the candidate before the fragment is destroyed or unbinds
 - **THEN** the service may use it at natural completion without a live fragment
+
+#### Scenario: Reader position changes while the service is bound
+- **WHEN** the service has accepted a candidate and a new reader load begins or the user explicitly navigates to another chapter while the service is bound
+- **THEN** `ReaderFragment` clears the accepted service candidate, even if the old chapter is still playing
+- **AND** the service cannot use that candidate for a later auto-advance
+- **WHEN** the fragment only unbinds or is destroyed without a new reader load or explicit navigation
+- **THEN** the accepted service candidate remains available to the service
 
 #### Scenario: Audio advances while the reader remains on its loaded chapter
 - **WHEN** natural completion advances audio from chapter N to chapter N+1
