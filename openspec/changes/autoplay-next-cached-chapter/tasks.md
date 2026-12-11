@@ -76,6 +76,6 @@
 
 Do not run Gradle, tests, an emulator, or adb on the laptop. No code has been
 compiled or tested as part of this change. The reviewed source inventory now
-contains 272 declared app unit-test methods, and `scripts/server2_result_gate.py`
-requires 272 executed, non-skipped tests. The Overlord runs the full JVM unit
+contains 277 declared app unit-test methods, and `scripts/server2_result_gate.py`
+requires 277 executed, non-skipped tests. The Overlord runs the full JVM unit
 suite on server2 from the implementation commit.

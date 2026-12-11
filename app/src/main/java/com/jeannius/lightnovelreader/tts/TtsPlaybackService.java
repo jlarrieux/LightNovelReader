@@ -89,20 +89,7 @@ public class TtsPlaybackService extends Service {
     private float speed = DEFAULT_SPEED;
     private boolean isSleepTimerEndOfChapter = false;
     private final Runnable timedSleepRunnable = this::executeTimedSleep;
-    private final Runnable progressUpdateRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (playbackState == TtsPlaybackState.PLAYING && player != null) {
-                long positionMs = player.getCurrentPosition();
-                long durationMs = player.getDuration();
-                if (durationMs == C.TIME_UNSET) durationMs = 0;
-                for (PlaybackStateListener l : listeners) {
-                    l.onPlaybackProgressChanged(currentChapterUrl, positionMs, durationMs);
-                }
-                handler.postDelayed(this, 1000);
-            }
-        }
-    };
+    private final Runnable progressUpdateRunnable = this::dispatchPlaybackProgress;
 
     public class LocalBinder extends Binder {
         public TtsPlaybackService getService() {
@@ -128,7 +115,7 @@ public class TtsPlaybackService extends Service {
                         true)
                 .build();
         player.setPlaybackParameters(new PlaybackParameters(speed));
-        player.addListener(new PlayerListener());
+        player.addListener(createPlayerListener());
 
         mediaSession = new MediaSession.Builder(this, player)
                 .setCustomLayout(createSkipCommandButtons())
@@ -599,7 +586,41 @@ public class TtsPlaybackService extends Service {
         }
     }
 
-    private void updateNotification() {
+    @androidx.annotation.VisibleForTesting
+    void dispatchPlaybackProgress() {
+        if (playbackState == TtsPlaybackState.PLAYING && player != null) {
+            long positionMs = player.getCurrentPosition();
+            long durationMs = player.getDuration();
+            if (durationMs == C.TIME_UNSET) durationMs = 0;
+            for (PlaybackStateListener l : listeners) {
+                l.onPlaybackProgressChanged(currentChapterUrl, positionMs, durationMs);
+            }
+            handler.postDelayed(progressUpdateRunnable, 1000);
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    Player.Listener createPlayerListener() {
+        return new PlayerListener();
+    }
+
+    static final class NotificationContent {
+        final String title;
+        final String text;
+
+        NotificationContent(String title, String text) {
+            this.title = title;
+            this.text = text;
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    NotificationContent notificationContent() {
+        return new NotificationContent(novelTitle, chapterLabel);
+    }
+
+    @androidx.annotation.VisibleForTesting
+    void updateNotification() {
         if (playbackState == TtsPlaybackState.STOPPED) {
             return;
         }
@@ -628,10 +649,11 @@ public class TtsPlaybackService extends Service {
                 this, 3, skipForwardIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        NotificationContent content = notificationContent();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-                .setContentTitle(novelTitle)
-                .setContentText(chapterLabel)
+                .setContentTitle(content.title)
+                .setContentText(content.text)
                 .addAction(android.R.drawable.ic_media_rew,
                         getString(R.string.skip_backward_30_seconds), skipBackwardPendingIntent)
                 .addAction(new NotificationCompat.Action(icon, label, playPauseIntent))
