@@ -1,0 +1,21 @@
+# status.html claim evidence
+
+The page was written from the sources below. Each claim is stated once in the page; section names identify that location. Akasha facts were read by the Overlord on 2026-12-11 04:17 CST and are cited by ID as supplied in the kickoff.
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Updated 2026-12-11; checkout is `c6bcdac`. | `git rev-parse HEAD` output: `c6bcdac33d302ce55ebc5a516378d48f0f2893d0` |
+| Header | The page is about LightNovelReader; the name is read as describing a light-novel reader. | `README.md:1,7` describes the app as a light-novel reading app. The interpretation of the repository name is editorial. |
+| MVP | Increment title and id; active state; project. | Akasha increment `6b1224bf82579c0b8b0226c6`, project `69cc51b276e7c259b1918250`, as supplied in kickoff. |
+| MVP | Value `pre_mvp`, evidence pointer, and as-of date. | `status.md:14`, copied as recorded. The displayed update date is the requested page update date (2026-12-11). |
+| MVP | Acceptance awaits APK route; no laptop build or emulator run. | Akasha task `6b1224e782579c0b8b0226c9` blocked by `6b1ba894b8214b1d887422b6`; `status.md:17`. |
+| Logging | No increment; app logger writes Android info log entries. | No increment in repository project Akasha increment read (kickoff, 2026-12-11 04:17 CST); `app/src/main/java/com/jeannius/lightnovelreader/JeanniusLogger.java:5-17`. |
+| Observability | No increment; no app observability status asserted. | No increment in repository project Akasha increment read (kickoff, 2026-12-11 04:17 CST). |
+| Alerting | No increment; gated until MVP by Alerting Rules Rule 1. | No increment in repository project Akasha increment read (kickoff, 2026-12-11 04:17 CST); Alerting Rules skill Rule 1, per kickoff. |
+| Security | No increment; no open security-subject task found; manifest enables app backup and cleartext traffic. | No increment and no security task in app project, per Akasha read (kickoff, 2026-12-11 04:17 CST); `app/src/main/AndroidManifest.xml:10-15`. This is a source observation, not a security assessment. |
+| Backups and recovery | No increment; app has JSON novel export/import and Google Drive database backup/restore code; Android backup rule files contain only sample/empty rules. Whether any backup is configured or usable on a device is unknown. | No increment in repository project Akasha increment read (kickoff, 2026-12-11 04:17 CST); `BackupHelper.java:40-73,75-130`; `CloudBackupManager.java:29-31,90-125,215-325`; `backup_rules.xml:1-13`; `data_extraction_rules.xml:1-19`; manifest references both rules at `AndroidManifest.xml:10-15`. |
+| Deployment | No increment; APK declaration exists but Janus builder is not installed, so nothing has run there; installed Pixel build is unknown/unverified. | No increment in repository project Akasha increment read (kickoff, 2026-12-11 04:17 CST); `README.md:330-337`; `status.md:16-17`; `README.md:317-337`; Akasha task `6b1ba894b8214b1d887422b6`. |
+| Open work | Offline queue emulator check blocked; cache-folder check, leaving-reader check, auto-advance ruling, tests not fully green, instrumented route, dependency checksum decision. | Akasha `6b12cab6917c474d85ebc922` blocked by `6b1ba890b8214b1d887422b5`; `6b125be15eedd0536cf955df`; `6b125be45eedd0536cf955e0`; `6b125be85eedd0536cf955e1`; `6b139597574c6df5ba49d4a4`; `6b13791fa7a7123e602a23ca`; `6b13950dc39990c7bbffc30e`, all supplied in kickoff. The blocked state for T007 is also recorded in `status.md:17`; cache-folder device check is `status.md:30-31,115-116`; the non-green test state is `status.md:18`; APK declaration and builder status are `README.md:317-337`. |
+| Sources and scope | Other Akasha project increments are excluded because they belong to their own systems. | Akasha increment reads for projects `69d4036c76e7c259b191828f`, `69d5ad6adf08d2f1594f0206`, and `6b1322375729529b263b0ba8`, per kickoff. |
+
+| Header | Status file anchor differs from the current checkout. | `status.md:4` says `678c537`; `git rev-parse HEAD` returned `c6bcdac33d302ce55ebc5a516378d48f0f2893d0`. The page uses the checkout hash and does not state the status anchor. |

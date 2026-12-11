@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LightNovelReader status</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.55 system-ui, sans-serif; color: #252b36; background: #f6f4ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; overflow-wrap: anywhere; }
+    main { max-width: 760px; margin: 0 auto; }
+    header, section { background: #fff; border-radius: 14px; padding: 1rem; margin: 0 0 1rem; box-shadow: 0 4px 14px #252b3612; }
+    h1 { font-size: 1.65rem; margin: 0 0 .3rem; }
+    h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
+    p { margin: .35rem 0; }
+    .meta { color: #586174; font-size: .92rem; }
+    .state { display: inline-block; border-radius: 999px; background: #eaf1ff; color: #193c7a; padding: .12rem .65rem; font-weight: 650; }
+    ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+    li + li { margin-top: .35rem; }
+    a { color: #194a91; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>LightNovelReader</h1>
+    <p class="meta">Project status · updated 2026-12-11 · checkout <code>c6bcdac</code></p>
+    <p>The name describes an app for reading light novels. This is the writer’s reading of the name.</p>
+  </header>
+
+  <section>
+    <h2>MVP</h2>
+    <p><span class="state">pre_mvp</span> · Increment: <strong>MVP: listen to multi-voice chapters on the Pixel</strong> (<code>6b1224bf82579c0b8b0226c6</code>), active.</p>
+    <p>Evidence: LightNovelReader Android project definition of done (<code>69cc51b276e7c259b1918250</code>). As of 2026-12-03, as recorded in <code>status.md</code>.</p>
+    <p>Pixel acceptance awaits the APK route (<code>6b1ba894b8214b1d887422b6</code>). Installed app version is unknown.</p>
+  </section>
+
+  <section>
+    <h2>Logging</h2>
+    <p><strong>No increment.</strong> The app logger writes Android info log entries.</p>
+  </section>
+
+  <section>
+    <h2>Observability</h2>
+    <p><strong>No increment.</strong> No repository-project observability increment is recorded.</p>
+  </section>
+
+  <section>
+    <h2>Alerting</h2>
+    <p><strong>No increment.</strong> Gated until MVP by Alerting Rules Rule 1.</p>
+  </section>
+
+  <section>
+    <h2>Security</h2>
+    <p><strong>No increment.</strong> No open security-subject task was found for this app. The manifest allows Android backup and cleartext traffic; this is a source note, not a security assessment.</p>
+  </section>
+
+  <section>
+    <h2>Backups and recovery</h2>
+    <p><strong>No increment.</strong> The code includes novel JSON export/import and Google Drive database backup/restore. Android backup rule files contain sample or empty rules. Whether backups are configured or usable on a device is unknown.</p>
+  </section>
+
+  <section>
+    <h2>Deployment</h2>
+    <p><strong>No increment.</strong> An APK build declaration exists, but its Janus builder is not installed and has not run. The build installed on the Pixel is unknown and unverified.</p>
+  </section>
+
+  <section>
+    <h2>Open checks</h2>
+    <ul>
+      <li>Pixel MVP acceptance is waiting for the APK route (<code>6b1224e782579c0b8b0226c9</code>; blocked by <code>6b1ba894b8214b1d887422b6</code>).</li>
+      <li>Offline-queue emulator check is blocked by <code>6b1ba890b8214b1d887422b5</code> (<code>6b12cab6917c474d85ebc922</code>).</li>
+      <li>Device check for cache-folder recovery: <code>6b125be15eedd0536cf955df</code>.</li>
+      <li>Leaving-reader playback check: <code>6b125be45eedd0536cf955e0</code>.</li>
+      <li>Auto-advance ruling awaits Jean: <code>6b125be85eedd0536cf955e1</code>.</li>
+      <li>Tests are not fully green; instrumented-test route and dependency-checksum decision remain tracked: <code>6b139597574c6df5ba49d4a4</code>, <code>6b13791fa7a7123e602a23ca</code>, <code>6b13950dc39990c7bbffc30e</code>.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
