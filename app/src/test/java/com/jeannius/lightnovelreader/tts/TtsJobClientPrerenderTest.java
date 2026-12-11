@@ -146,7 +146,7 @@ public class TtsJobClientPrerenderTest {
     @Test
     public void prerenderedSnapshotResultIsTheRevisionInstalledByTheLookup() throws Exception {
         byte[] audio = "revision-bound-audio".getBytes(StandardCharsets.UTF_8);
-        server.enqueue(audioResponse(audio));
+        server.enqueue(audioResponse(audio, strongEtag(audio)));
 
         AudioCacheManager.CacheSnapshot confirmed = client
                 .fetchPrerenderedAudioWithSnapshot(SAMPLE_TEXT, SAMPLE_CHAPTER)
