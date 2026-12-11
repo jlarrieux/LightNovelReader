@@ -10,6 +10,10 @@ The system SHALL track cached audio files via a metadata file (`tts_cache_meta.j
 - **WHEN** `storeAudio(key, tmpFile)` is called after a download completes
 - **THEN** system atomically renames tmpFile to `{key}.opus`, creates/updates metadata entry with current timestamp and actual file size, persists metadata, and triggers eviction if total size exceeds max
 
+#### Scenario: Audio cache directory is purged while app objects remain alive
+- **WHEN** Android removes the audio cache directory after `AudioCacheManager`, `TtsJobClient`, and `TtsOfflineQueue` have been constructed and a pre-rendered download, cached replacement, or legacy in-flight reconciliation needs to write audio
+- **THEN** the shared cache manager recreates the directory before writing, missing cached files are removed from cache accounting when queried, and an uncreatable directory fails as an ordinary I/O error
+
 #### Scenario: Overwrite existing entry
 - **WHEN** `storeAudio(key, tmpFile)` is called for a key that already has a metadata entry
 - **THEN** system subtracts the old entry's size from totalSize before adding the new file's size (no double-count)

@@ -334,6 +334,24 @@ public class TtsOfflineQueueTest {
     }
 
     @Test
+    public void completedInflightJobRecreatesPurgedCacheDirectory() throws Exception {
+        server.enqueue(jsonResponse(200, "{\"status\":\"completed\"}"));
+        byte[] audio = "reconciled-after-purge".getBytes(StandardCharsets.UTF_8);
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setBody(new Buffer().write(audio)));
+        writeBytes(inflightFile, inflightEntry("job-purged", "https://example.test/purged",
+                "purged-key") + "\n");
+        assertTrue(cacheDir.delete());
+
+        queue.reconcile();
+
+        assertTrue(cacheDir.isDirectory());
+        assertArrayEquals(audio, Files.readAllBytes(new File(cacheDir, "purged-key.opus").toPath()));
+        assertTrue(queue.readAllLines(inflightFile).isEmpty());
+        assertEquals(audio.length, cacheManager.getTotalSize());
+    }
+
+    @Test
     public void failedAndCanceledInflightJobsAreRetiredAsErrors() throws Exception {
         server.enqueue(jsonResponse(200, "{\"status\":\"failed\"}"));
         writeBytes(inflightFile, inflightEntry("job-failed", "https://example.test/failed", "f-key")

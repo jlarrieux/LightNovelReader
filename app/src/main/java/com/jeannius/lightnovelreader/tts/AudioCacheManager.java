@@ -161,7 +161,14 @@ public class AudioCacheManager implements ComponentCallbacks2 {
         return storeAudioWithRevision(key, tmpFile).file;
     }
 
+    void ensureCacheDirectory() throws IOException {
+        if (!cacheDir.isDirectory() && !cacheDir.mkdirs() && !cacheDir.isDirectory()) {
+            throw new IOException("cache directory unavailable: " + cacheDir.getName());
+        }
+    }
+
     StoredAudio storeAudioWithRevision(String key, File tmpFile) throws IOException {
+        ensureCacheDirectory();
         File finalFile = new File(cacheDir, key + ".opus");
         CacheRevision revision;
         synchronized (metaLock) {
@@ -242,6 +249,7 @@ public class AudioCacheManager implements ComponentCallbacks2 {
     ReplacementResult replaceIfCurrent(CacheSnapshot snapshot, File verifiedTempFile)
             throws IOException {
         if (snapshot == null) throw new IllegalArgumentException("snapshot is required");
+        ensureCacheDirectory();
         File expectedParent = cacheDir.getCanonicalFile();
         if (!verifiedTempFile.isFile() ||
                 !verifiedTempFile.getCanonicalFile().getParentFile().equals(expectedParent)) {

@@ -355,6 +355,7 @@ public class TtsJobClient {
                     return;
                 }
 
+                audioCacheManager.ensureCacheDirectory();
                 tempFile = File.createTempFile("cached-" + snapshot.key + "-", ".tmp",
                         cacheDir);
                 String downloadedDigest = copyAndHashBody(received, tempFile, future);
@@ -508,6 +509,7 @@ public class TtsJobClient {
                                    RevalidationFuture future) throws IOException {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            audioCacheManager.ensureCacheDirectory();
             try (InputStream input = response.body().byteStream();
                  FileOutputStream output = new FileOutputStream(destination)) {
                 byte[] buffer = new byte[8192];
@@ -632,6 +634,7 @@ public class TtsJobClient {
             File outFile = null;
             try {
                 if (future.isCancelled()) return;
+                audioCacheManager.ensureCacheDirectory();
                 outFile = File.createTempFile("prerender-" + idempotencyKey + "-", ".tmp",
                         cacheDir);
                 String url = serverConfig.getBaseUrl() + "/api/tts/prerendered-audio?chapter_url="
@@ -696,6 +699,12 @@ public class TtsJobClient {
         String ct = response.header("Content-Type");
         if (ct == null || !ct.toLowerCase(Locale.ROOT).startsWith("audio/ogg")) {
             JeanniusLogger.log(TAG, "[WARN] prerender MISS_MALFORMED (200, content-type=" + ct + ") for " + chapterUrl);
+            completeNotReady(future);
+            return;
+        }
+        try {
+            audioCacheManager.ensureCacheDirectory();
+        } catch (IOException e) {
             completeNotReady(future);
             return;
         }

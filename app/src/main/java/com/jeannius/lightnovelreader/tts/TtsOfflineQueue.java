@@ -589,6 +589,12 @@ public class TtsOfflineQueue {
 
         File tmpFile;
         try {
+            if (audioCacheManager != null) {
+                audioCacheManager.ensureCacheDirectory();
+            } else if (!cacheDir.isDirectory() && !cacheDir.mkdirs()
+                    && !cacheDir.isDirectory()) {
+                throw new IOException("cache directory unavailable: " + cacheDir.getName());
+            }
             tmpFile = File.createTempFile("reconcile-" + idempotencyKey + "-", ".tmp",
                     cacheDir);
         } catch (IOException e) {
@@ -599,6 +605,12 @@ public class TtsOfflineQueue {
             Request request = new Request.Builder().url(url).build();
             try (Response response = httpClient.newCall(request).execute()) {
                 if (response.isSuccessful() && response.body() != null) {
+                    if (audioCacheManager != null) {
+                        audioCacheManager.ensureCacheDirectory();
+                    } else if (!cacheDir.isDirectory() && !cacheDir.mkdirs()
+                            && !cacheDir.isDirectory()) {
+                        throw new IOException("cache directory unavailable: " + cacheDir.getName());
+                    }
                     try (java.io.InputStream in = response.body().byteStream();
                          FileOutputStream out = new FileOutputStream(tmpFile)) {
                         byte[] buffer = new byte[8192];

@@ -144,6 +144,28 @@ public class TtsJobClientPrerenderTest {
     }
 
     @Test
+    public void prerenderedHitRecreatesPurgedCacheDirectory() throws Exception {
+        byte[] oldBytes = "vanished-audio".getBytes(StandardCharsets.UTF_8);
+        AudioCacheManager.CacheSnapshot vanished = storeCached("vanished", oldBytes);
+        assertTrue(new File(cacheDir, "vanished.opus").delete());
+        assertTrue(cacheDir.delete());
+        assertFalse(cacheManager.has(vanished.key));
+        assertEquals(0, cacheManager.getTotalSize());
+
+        byte[] audio = "OggS-after-purge".getBytes(StandardCharsets.UTF_8);
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "audio/ogg; codecs=opus")
+                .setBody(new Buffer().write(audio)));
+
+        File result = client.fetchPrerenderedAudio(SAMPLE_TEXT, SAMPLE_CHAPTER)
+                .get(5, TimeUnit.SECONDS);
+
+        assertTrue(cacheDir.isDirectory());
+        assertArrayEquals(audio, Files.readAllBytes(result.toPath()));
+        assertEquals(audio.length, cacheManager.getTotalSize());
+    }
+
+    @Test
     public void exactEtag304UsesHashOfLegacyCachedBytesWithoutBody() throws Exception {
         byte[] cachedBytes = "legacy-audio-without-validator-metadata"
                 .getBytes(StandardCharsets.UTF_8);
