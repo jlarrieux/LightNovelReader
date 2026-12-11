@@ -281,8 +281,8 @@ directory entry.
 Never run this generation command in the normal checkout or leave the
 temporary default-path file there.
 
-The current minimum is 272 executed, non-skipped test cases: the reviewed
-inventory contains 272 `@Test` declarations in 22 Java/Kotlin test files. The
+The current minimum is 277 executed, non-skipped test cases: the reviewed
+inventory contains 277 `@Test` declarations in 22 Java/Kotlin test files. The
 entry script checks both Gradle XML results and that source inventory. When a
 test is added, raise the committed floor to the new reviewed inventory count
 in the same change; never lower it or use exclusions to pass. The root
