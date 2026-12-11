@@ -484,6 +484,7 @@ public class TtsOfflineQueueTest {
         ConnectivityManager.NetworkCallback callback = callbackRef.get();
         assertNotNull(callback);
         Network currentDefault = mock(Network.class);
+        setConnectivityState(TtsOfflineQueue.ConnectivityState.CONNECTED);
         callback.onLost(currentDefault);
         assertEquals(TtsOfflineQueue.ConnectivityState.DISCONNECTED,
                 queue.getConnectivityState());
