@@ -1,6 +1,10 @@
 # instrumented-testing Specification
 
-## ADDED Requirements
+## Purpose
+
+Define instrumented regression coverage for database, lifecycle, navigation, parsing, authentication, TTS, backup, networking, reader state, and preferences.
+
+## Requirements
 
 ### Requirement: Database migration regression tests
 The test suite SHALL include instrumented tests that verify database migration safety. Tests MUST use a `@VisibleForTesting` constructor on `NovelDatabaseHelper` to create per-test databases with unique names.

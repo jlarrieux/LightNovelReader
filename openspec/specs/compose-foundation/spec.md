@@ -144,7 +144,7 @@ The splash theme SHALL be applied ONLY to the launcher activity by CHANGING the 
 
 ### Requirement: V2 preview identity for side-by-side install
 
-This slice ships as a "V2 preview" that installs alongside the production-stable `com.jeannius.lightnovelreader` package rather than replacing it — the Compose migration is early and Jean wants to keep the stable app available on his device while validating the new chassis.
+This slice ships as a "V2 preview" that installs alongside the production-stable `com.jeannius.lightnovelreader` package rather than replacing it — the Compose migration is early and Jean wants to keep the stable app available on his device while validating the new chassis. The preview SHALL use the distinct package ID, version name, and launcher label specified below.
 
 The app module SHALL set:
 - `applicationId = "com.jeannius.lightnovelreader.v2"` in `app/build.gradle` (namespace `com.jeannius.lightnovelreader` is unchanged so existing Java imports don't need rewriting).
