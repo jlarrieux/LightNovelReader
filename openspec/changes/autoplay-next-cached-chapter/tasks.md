@@ -74,12 +74,23 @@
 
 ## Corrections to approved artifacts
 
-The approved Proposal and Design state that the declared app test count was
-257 when those artifacts were drafted. Implementation added regression cases
-for the service transition path and corrected two test-helper failures, leaving
-277 declared app `@Test` methods. The source inventory and
-`MIN_EXECUTED_TESTS` are both 277; this implementation count supersedes the
-earlier drafting-time count.
+### `proposal.md`
+
+- **Sealed artifact:** `proposal.md`
+- **Incorrect statement:** The expected impact says the declared app `@Test`
+  count is currently 257.
+- **Corrected statement:** Implementation regression coverage leaves 277
+  declared app `@Test` methods, and `MIN_EXECUTED_TESTS` is 277. The source
+  inventory and server2 result gate now agree on 277.
+
+### `design.md`
+
+- **Sealed artifact:** `design.md`
+- **Incorrect statement:** The verification plan says to raise the server2
+  result gate from 257 to the final declared test count.
+- **Corrected statement:** The final declared app `@Test` count and
+  `MIN_EXECUTED_TESTS` are both 277. The implementation supersedes the
+  drafting-time count of 257.
 
 ## Verification
 
