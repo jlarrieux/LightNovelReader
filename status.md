@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_013: all canonical specs validate; auto-advance question open)
-**Anchor:** main @ bf19fb1
+**Last updated:** 2026-12-11 (chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it; device check owed)
+**Anchor:** main @ 678c537
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`); no builds or emulator runs on the laptop (Jean, 2026-12-10 and 2026-12-11). |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 255 of 255, none excluded, commit c957ac8, run `2842437e-a64b-4879-a312-23d37b56a564`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 257 of 257, none excluded, commit 678c537, run `c9b7a7da-6a88-4335-b8a3-7b21ff10d1a2`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Audio cache folder (`chg_lightnovelreader_014`, 678c537, Akasha `6b125be15eedd0536cf955df`): the app recreates
+`cache/tts_audio` before writing audio. Unit-tested; device check not run. Before it:
 
 Spec repair (`chg_lightnovelreader_013`, bf19fb1): all 20 canonical specs pass `openspec validate --specs --strict`.
 Before it:
@@ -94,7 +97,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Recreate the audio cache folder after Android clears it `6b125be15eedd0536cf955df` | unblocked; its done line needs a device |
+| 1 | Create `status.html` `6b1ba90db8214b1d887422b7` | unblocked |
 | 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
 | 3 | Offline-queue emulator check `6b12cab6917c474d85ebc922` | blocked by `6b1ba890b8214b1d887422b5` |
 
@@ -109,9 +112,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
 3. The offline queue stayed disconnected after airplane mode (`6b12cab6917c474d85ebc922`).
    Fixed in 099d421 and unit-tested, but not verified on an emulator or the Pixel.
-4. When Android purges the app cache, `cache/tts_audio` is not recreated;
-   downloads fail and old-job reconciliation stalls until restart (seen on a
-   nearly full emulator; `6b125be15eedd0536cf955df`).
+4. The fix for a purged audio cache folder (678c537) is unit-tested but not verified on a device
+   (`6b125be15eedd0536cf955df`, waits for an APK).
 5. Unverified: playback appears not to survive leaving the reader, and a
    re-created reader showed `0:00 / --:--` while paused
    (`6b125be45eedd0536cf955e0`).

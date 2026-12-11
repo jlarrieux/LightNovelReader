@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it
 - 2026-12-11 chg_lightnovelreader_013: all canonical specs pass strict validation
 - 2026-12-11 chg_lightnovelreader_012: the reading-list bootstrap sends only real chapter URLs
 - 2026-12-11 chg_lightnovelreader_011: the offline queue follows the default network
@@ -15,6 +16,14 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it
+
+Commit `678c537`; Akasha `6b125be15eedd0536cf955df` (left open for the device check, blocked by `6b1ba894b8214b1d887422b6`). Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The folder is recreated before each audio write; two unit tests added (255 to 257). Nothing was compiled or run on the laptop. server2: `678c537` passed 257/257 (run `c9b7a7da-6a88-4335-b8a3-7b21ff10d1a2`); the new tests on the old code both failed (run `04fc737d-0310-4cdc-8f0a-b94ff751a4fc`).
+
+Proof of green tests: none for the whole repository. The unit suite has proof at `678c537`; the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_013: all canonical specs validate; auto-advance question open)
 
 ## 2026-12-11 chg_lightnovelreader_013: all canonical specs pass strict validation
 
