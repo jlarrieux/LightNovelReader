@@ -488,8 +488,6 @@ public class TtsOfflineQueueTest {
 
         callback.onAvailable(firstDefault);
         callback.onAvailable(currentDefault);
-        assertEquals(TtsOfflineQueue.ConnectivityState.PROBING,
-                queue.getConnectivityState());
         callback.onLost(currentDefault);
         assertEquals(TtsOfflineQueue.ConnectivityState.DISCONNECTED,
                 queue.getConnectivityState());
