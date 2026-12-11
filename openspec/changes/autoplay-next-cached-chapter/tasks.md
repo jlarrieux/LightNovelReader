@@ -74,18 +74,18 @@
 
 ## Corrections to approved artifacts
 
-### `proposal.md`
+### `Proposal/proposal.md`
 
-- **Sealed artifact:** `proposal.md`
+- **Sealed artifact:** `Proposal/proposal.md`
 - **Incorrect statement:** The expected impact says the declared app `@Test`
   count is currently 257.
 - **Corrected statement:** Implementation regression coverage leaves 277
   declared app `@Test` methods, and `MIN_EXECUTED_TESTS` is 277. The source
   inventory and server2 result gate now agree on 277.
 
-### `design.md`
+### `Design/design.md`
 
-- **Sealed artifact:** `design.md`
+- **Sealed artifact:** `Design/design.md`
 - **Incorrect statement:** The verification plan says to raise the server2
   result gate from 257 to the final declared test count.
 - **Corrected statement:** The final declared app `@Test` count and
