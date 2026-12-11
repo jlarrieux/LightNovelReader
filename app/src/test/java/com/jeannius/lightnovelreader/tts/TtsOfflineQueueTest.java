@@ -496,6 +496,20 @@ public class TtsOfflineQueueTest {
     }
 
     @Test
+    public void startResetsConnectivityWhenDefaultNetworkCallbackHasNotFired() throws Exception {
+        ConnectivityManager connectivityManager = mock(ConnectivityManager.class);
+        setConnectivityState(TtsOfflineQueue.ConnectivityState.CONNECTED);
+
+        queue.start(contextWithConnectivity(connectivityManager));
+        pollExecutor.submit(() -> { }).get(5, TimeUnit.SECONDS);
+
+        assertEquals(TtsOfflineQueue.ConnectivityState.DISCONNECTED,
+                queue.getConnectivityState());
+        verify(connectivityManager).registerDefaultNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class));
+    }
+
+    @Test
     public void networkLostResetsProbingAndCancelsBackoffRetry() throws Exception {
         setConnectivityState(TtsOfflineQueue.ConnectivityState.PROBING);
         queue.onNetworkLost();

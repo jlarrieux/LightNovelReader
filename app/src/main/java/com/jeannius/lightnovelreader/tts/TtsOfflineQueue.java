@@ -167,6 +167,7 @@ public class TtsOfflineQueue {
                 }
             };
 
+            connectivityState = ConnectivityState.DISCONNECTED;
             connectivityManager.registerDefaultNetworkCallback(networkCallback);
 
             if (generation.get() != startGen) {
