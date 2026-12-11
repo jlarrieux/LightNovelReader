@@ -4,7 +4,6 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.NetworkRequest;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -78,7 +77,6 @@ public class TtsOfflineQueue {
     private ExecutorService cycleExecutor;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
-    private volatile Network defaultNetwork;
     private ScheduledFuture<?> scheduledProbe;
     private final Handler mainHandler;
     private final java.util.concurrent.Executor callbackExecutor;
@@ -160,16 +158,12 @@ public class TtsOfflineQueue {
             networkCallback = new ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(@NonNull Network network) {
-                    defaultNetwork = network;
                     onNetworkAvailable();
                 }
 
                 @Override
                 public void onLost(@NonNull Network network) {
-                    if (network.equals(defaultNetwork)) {
-                        defaultNetwork = null;
-                        onNetworkLost();
-                    }
+                    onNetworkLost();
                 }
             };
 
@@ -180,28 +174,7 @@ public class TtsOfflineQueue {
                 return;
             }
 
-            Network activeNetwork = connectivityManager.getActiveNetwork();
-            if (activeNetwork != null) {
-                defaultNetwork = activeNetwork;
-                NetworkCapabilities caps =
-                        connectivityManager.getNetworkCapabilities(activeNetwork);
-                if (caps != null &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                    connectivityState = ConnectivityState.PROBING;
-                    probeHealth();
-                } else {
-                    connectivityState = ConnectivityState.DISCONNECTED;
-                }
-            } else {
-                connectivityState = ConnectivityState.DISCONNECTED;
-            }
         });
-    }
-
-    NetworkRequest createInternetNetworkRequest() {
-        return new NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build();
     }
 
     @MainThread

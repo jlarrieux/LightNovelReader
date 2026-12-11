@@ -18,7 +18,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
-import android.net.NetworkRequest;
 
 import org.json.JSONObject;
 import org.junit.After;
@@ -465,7 +464,7 @@ public class TtsOfflineQueueTest {
     }
 
     @Test
-    public void losingPreviousDefaultNetworkDoesNotDisconnectNewDefault() throws Exception {
+    public void monitorsOnlyDefaultNetworkAndDisconnectsWhenItIsLost() throws Exception {
         ConnectivityManager connectivityManager = mock(ConnectivityManager.class);
         java.util.concurrent.atomic.AtomicReference<ConnectivityManager.NetworkCallback> callbackRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
@@ -477,15 +476,18 @@ public class TtsOfflineQueueTest {
 
         queue.start(contextWithConnectivity(connectivityManager));
         pollExecutor.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        verify(connectivityManager).registerDefaultNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class));
+        verify(connectivityManager, never()).registerNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class),
+                any(android.net.NetworkRequest.class));
         ConnectivityManager.NetworkCallback callback = callbackRef.get();
         assertNotNull(callback);
-        Network previousDefault = mock(Network.class);
+        Network firstDefault = mock(Network.class);
         Network currentDefault = mock(Network.class);
 
-        callback.onAvailable(previousDefault);
+        callback.onAvailable(firstDefault);
         callback.onAvailable(currentDefault);
-        callback.onLost(previousDefault);
-
         assertEquals(TtsOfflineQueue.ConnectivityState.PROBING,
                 queue.getConnectivityState());
         callback.onLost(currentDefault);
@@ -613,11 +615,6 @@ public class TtsOfflineQueueTest {
     private TtsOfflineQueue createTestQueue(boolean rejectLegacyQueueReads) {
         return new TtsOfflineQueue(context, pollExecutor, new OkHttpClient.Builder()
                 .readTimeout(2, TimeUnit.SECONDS).build(), Runnable::run, cacheManager) {
-            @Override
-            NetworkRequest createInternetNetworkRequest() {
-                return mock(NetworkRequest.class);
-            }
-
             @Override
             List<String> readAllLines(File file) {
                 if (rejectLegacyQueueReads && "tts_job_queue.jsonl".equals(file.getName())) {

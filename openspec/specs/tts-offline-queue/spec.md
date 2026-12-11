@@ -30,8 +30,8 @@ The system SHALL maintain a 4-state connectivity model (DISCONNECTED, PROBING, B
 - **THEN** system cancels scheduled probes and transitions to DISCONNECTED
 
 #### Scenario: Default network handover
-- **WHEN** ConnectivityManager reports a new default network and then reports the previous default network lost
-- **THEN** system probes the new default network and does not transition to DISCONNECTED; loss of the current default network still transitions to DISCONNECTED
+- **WHEN** a network that is not the app's default network is lost
+- **THEN** the system is unaffected because it subscribes only to the default network; when the default network is lost, the system transitions to DISCONNECTED, and a new default network is probed
 
 ### Requirement: Lifecycle scoped to ReaderFragment view
 The queue subsystem SHALL start in `onViewCreated()` and shutdown in `onDestroyView()`. Start SHALL be idempotent (no-op if already running). Shutdown SHALL increment a generation counter to invalidate pending async continuations, unregister NetworkCallback, cancel probes, and interrupt reconciliation. Legacy in-flight records persist across shutdown/restart cycles, while startup retires the outgoing queue. Initial shutdown flag: true (queue starts in shutdown state on construction).
