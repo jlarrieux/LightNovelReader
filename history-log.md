@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_011: the offline queue follows the default network
 - 2026-12-08 chg_lightnovelreader_010: more /tmp room for the assemble build
 - 2026-12-07 chg_lightnovelreader_009: a replaced chapter plays its new audio
 - 2026-12-07 chg_lightnovelreader_008: assemble-debug build declaration for the Janus builder
@@ -12,6 +13,14 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_011: the offline queue follows the default network
+
+Commits `77d0acf` to `099d421`; Akasha `6b12cab6917c474d85ebc922` (left open for the emulator check). Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Cause, from source reading: the queue listened to every internet-capable network and marked itself disconnected when any one was lost. It now uses `registerDefaultNetworkCallback` and resets to disconnected at start. Nothing was compiled or run on the laptop. server2: `099d421` passed 252/252 (run `b761fa9f-7993-438d-b0f4-68572e689945`); the new tests on the old code failed (run `bcb1f918-d9e0-4b67-94fa-26a643e4702c`); the first run on `48bd054` failed to compile although both peers had approved. The emulator check waits for `6b1ba890b8214b1d887422b5`.
+
+Proof of green tests: none for the whole repository. The unit suite has proof at `099d421` (run above); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-08 (chg_lightnovelreader_010: the assemble build leaves 859 MB of its 1 GiB /tmp free)
 
 ## 2026-12-08 chg_lightnovelreader_010: more /tmp room for the assemble build
 

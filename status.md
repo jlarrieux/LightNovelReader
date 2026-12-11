@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-08 (chg_lightnovelreader_010: the assemble build leaves 859 MB of its 1 GiB /tmp free)
-**Anchor:** main @ 71c7250
+**Last updated:** 2026-12-11 (chg_lightnovelreader_011: the offline queue follows the default network; emulator check still owed)
+**Anchor:** main @ 099d421
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -14,8 +14,8 @@
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
-| Current stage | MVP path: T002, T006a, T006b, T005 and T001b done; Jean's acceptance on the Pixel (T007) is next. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-07: 250 of 250, none excluded, commit cc4b091 (checked at 71c7250: later main commits change documents, specs and the assemble-only scripts and their Python tests; no app or unit-test route file), run `f4705212-7d3b-482b-beaa-54ee2332c6a2`. Instrumented suite not run (two named tests passed on the emulator), so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Python tests in `tests/`: 36 passed on the laptop at 71c7250. Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`); no builds or emulator runs on the laptop (Jean, 2026-12-10 and 2026-12-11). |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 252 of 252, none excluded, commit 099d421, run `b761fa9f-7993-438d-b0f4-68572e689945`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,10 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Offline queue network state (`chg_lightnovelreader_011`, 099d421, Akasha `6b12cab6917c474d85ebc922`):
+the queue registers only the default-network callback, so losing a spare network no longer marks it 
+disconnected. Emulator check not run. Before it:
 
 Assemble `/tmp` margin (`chg_lightnovelreader_010`, merge 71c7250, Akasha `6b16b67427c59902006acee9`): the
 assemble image prepares the Gradle dependency transforms and the build links to them, so the offline
@@ -82,9 +86,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | unblocked |
-| 2 | Offline queue stays disconnected after airplane mode `6b12cab6917c474d85ebc922` | unblocked |
-| 3 | App cache folder not recreated after Android clears it `6b125be15eedd0536cf955df` | unblocked |
+| 1 | Reading-list bootstrap can send display text instead of a URL `6b14df1f13b4e577a6d1a5a8` | unblocked |
+| 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
+| 3 | Offline-queue emulator check `6b12cab6917c474d85ebc922` | blocked by `6b1ba890b8214b1d887422b5` |
 
 ## Findings and risks
 
@@ -95,9 +99,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
 2. The server2 route leaves about 237 MB of the 1 GiB `/tmp` limit free
    (peak 836,788,224 bytes, 2026-12-07); a larger suite could exceed it. Dependency
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
-3. After airplane mode is switched off the offline queue stayed disconnected
-   until the reader was re-created, so Play said "not ready yet" for a rendered
-   chapter (emulator, 2 of 2; `6b12cab6917c474d85ebc922`).
+3. The offline queue stayed disconnected after airplane mode (`6b12cab6917c474d85ebc922`).
+   Fixed in 099d421 and unit-tested, but not verified on an emulator or the Pixel.
 4. When Android purges the app cache, `cache/tts_audio` is not recreated;
    downloads fail and old-job reconciliation stalls until restart (seen on a
    nearly full emulator; `6b125be15eedd0536cf955df`).
