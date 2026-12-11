@@ -72,6 +72,15 @@
 - `app/src/test/java/com/jeannius/lightnovelreader/tts/TtsJobClientPrerenderTest.java` cover snapshot-bearing cache and prerender results
 - `scripts/server2_result_gate.py` set the minimum executed count to the declared JVM test count
 
+## Corrections to approved artifacts
+
+The approved Proposal and Design state that the declared app test count was
+257 when those artifacts were drafted. Implementation added regression cases
+for the service transition path and corrected two test-helper failures, leaving
+277 declared app `@Test` methods. The source inventory and
+`MIN_EXECUTED_TESTS` are both 277; this implementation count supersedes the
+earlier drafting-time count.
+
 ## Verification
 
 Do not run Gradle, tests, an emulator, or adb on the laptop. The reviewed source
