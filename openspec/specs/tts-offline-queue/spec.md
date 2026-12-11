@@ -11,7 +11,7 @@ The system SHALL track submitted-but-not-terminal jobs in `tts_job_inflight.json
 - **THEN** system delegates to `AudioCacheManager.has(idempotencyKey)` instead of directly checking file existence; this enables lazy orphan adoption and metadata-aware cache status
 
 ### Requirement: Connectivity monitoring via backoff state machine
-The system SHALL maintain a 4-state connectivity model (DISCONNECTED, PROBING, BACKING_OFF, CONNECTED) driven by Android ConnectivityManager.NetworkCallback and internal health probes to GET /api/health. Backoff SHALL start at 2 seconds, double each cycle, cap at 60 seconds, with 0-25% uniform random jitter.
+The system SHALL maintain a 4-state connectivity model (DISCONNECTED, PROBING, BACKING_OFF, CONNECTED) driven by Android ConnectivityManager's default-network callback and internal health probes to GET /api/health. Backoff SHALL start at 2 seconds, double each cycle, cap at 60 seconds, with 0-25% uniform random jitter.
 
 #### Scenario: Network becomes available
 - **WHEN** ConnectivityManager fires onNetworkAvailable
@@ -28,6 +28,10 @@ The system SHALL maintain a 4-state connectivity model (DISCONNECTED, PROBING, B
 #### Scenario: Network lost during CONNECTED
 - **WHEN** ConnectivityManager fires onNetworkLost while CONNECTED
 - **THEN** system cancels scheduled probes and transitions to DISCONNECTED
+
+#### Scenario: Default network handover
+- **WHEN** ConnectivityManager reports a new default network and then reports the previous default network lost
+- **THEN** system probes the new default network and does not transition to DISCONNECTED; loss of the current default network still transitions to DISCONNECTED
 
 ### Requirement: Lifecycle scoped to ReaderFragment view
 The queue subsystem SHALL start in `onViewCreated()` and shutdown in `onDestroyView()`. Start SHALL be idempotent (no-op if already running). Shutdown SHALL increment a generation counter to invalidate pending async continuations, unregister NetworkCallback, cancel probes, and interrupt reconciliation. Legacy in-flight records persist across shutdown/restart cycles, while startup retires the outgoing queue. Initial shutdown flag: true (queue starts in shutdown state on construction).

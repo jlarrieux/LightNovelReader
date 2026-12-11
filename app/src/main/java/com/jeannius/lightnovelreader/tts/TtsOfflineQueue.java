@@ -78,6 +78,7 @@ public class TtsOfflineQueue {
     private ExecutorService cycleExecutor;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
+    private volatile Network defaultNetwork;
     private ScheduledFuture<?> scheduledProbe;
     private final Handler mainHandler;
     private final java.util.concurrent.Executor callbackExecutor;
@@ -159,17 +160,20 @@ public class TtsOfflineQueue {
             networkCallback = new ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(@NonNull Network network) {
+                    defaultNetwork = network;
                     onNetworkAvailable();
                 }
 
                 @Override
                 public void onLost(@NonNull Network network) {
-                    onNetworkLost();
+                    if (network.equals(defaultNetwork)) {
+                        defaultNetwork = null;
+                        onNetworkLost();
+                    }
                 }
             };
 
-            NetworkRequest request = createInternetNetworkRequest();
-            connectivityManager.registerNetworkCallback(request, networkCallback);
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
 
             if (generation.get() != startGen) {
                 connectivityManager.unregisterNetworkCallback(networkCallback);
@@ -178,6 +182,7 @@ public class TtsOfflineQueue {
 
             Network activeNetwork = connectivityManager.getActiveNetwork();
             if (activeNetwork != null) {
+                defaultNetwork = activeNetwork;
                 NetworkCapabilities caps =
                         connectivityManager.getNetworkCapabilities(activeNetwork);
                 if (caps != null &&

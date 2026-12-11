@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.NetworkRequest;
 
 import org.json.JSONObject;
@@ -153,8 +154,8 @@ public class TtsOfflineQueueTest {
                 secondRegistration.countDown();
             }
             return null;
-        }).when(connectivityManager).registerNetworkCallback(
-                any(NetworkRequest.class), any(ConnectivityManager.NetworkCallback.class));
+        }).when(connectivityManager).registerDefaultNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class));
 
         queue.start(contextWithConnectivity(connectivityManager));
         assertTrue(firstRegistration.await(5, TimeUnit.SECONDS));
@@ -464,6 +465,35 @@ public class TtsOfflineQueueTest {
     }
 
     @Test
+    public void losingPreviousDefaultNetworkDoesNotDisconnectNewDefault() throws Exception {
+        ConnectivityManager connectivityManager = mock(ConnectivityManager.class);
+        java.util.concurrent.atomic.AtomicReference<ConnectivityManager.NetworkCallback> callbackRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        doAnswer(invocation -> {
+            callbackRef.set(invocation.getArgument(0));
+            return null;
+        }).when(connectivityManager).registerDefaultNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class));
+
+        queue.start(contextWithConnectivity(connectivityManager));
+        pollExecutor.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        ConnectivityManager.NetworkCallback callback = callbackRef.get();
+        assertNotNull(callback);
+        Network previousDefault = mock(Network.class);
+        Network currentDefault = mock(Network.class);
+
+        callback.onAvailable(previousDefault);
+        callback.onAvailable(currentDefault);
+        callback.onLost(previousDefault);
+
+        assertEquals(TtsOfflineQueue.ConnectivityState.PROBING,
+                queue.getConnectivityState());
+        callback.onLost(currentDefault);
+        assertEquals(TtsOfflineQueue.ConnectivityState.DISCONNECTED,
+                queue.getConnectivityState());
+    }
+
+    @Test
     public void networkLostResetsProbingAndCancelsBackoffRetry() throws Exception {
         setConnectivityState(TtsOfflineQueue.ConnectivityState.PROBING);
         queue.onNetworkLost();
@@ -491,8 +521,8 @@ public class TtsOfflineQueueTest {
         queue.start(contextWithConnectivity(connectivityManager));
         pollExecutor.submit(() -> { }).get(5, TimeUnit.SECONDS);
 
-        verify(connectivityManager, never()).registerNetworkCallback(
-                any(NetworkRequest.class), any(ConnectivityManager.NetworkCallback.class));
+        verify(connectivityManager, never()).registerDefaultNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class));
     }
 
     @Test
@@ -575,8 +605,8 @@ public class TtsOfflineQueueTest {
             assertEquals(0, queueFile.length());
             registered.countDown();
             return null;
-        }).when(connectivityManager).registerNetworkCallback(
-                any(NetworkRequest.class), any(ConnectivityManager.NetworkCallback.class));
+        }).when(connectivityManager).registerDefaultNetworkCallback(
+                any(ConnectivityManager.NetworkCallback.class));
         return registered;
     }
 
