@@ -210,6 +210,74 @@ public class ReadingListBootstrapSyncTest {
     }
 
     @Test
+    public void fallsBackToNovelUrlWhenCurrentChapterIsDisplayText() {
+        Novel n = new Novel();
+        n.setTitle("DisplayTextNovel");
+        n.setStatus(Novel.Status.READING);
+        n.setCurrentChapter("Chapter 123");
+        n.setUrl("  https://freewebnovel.com/novel/defiance/chapter-1355  ");
+        novels.add(n);
+        syncClient.respondNextWith(true, 201, null);
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(1, syncClient.calls.size());
+        assertEquals("https://freewebnovel.com/novel/defiance",
+                syncClient.calls.get(0).novelUrl);
+        assertEquals("https://freewebnovel.com/novel/defiance/chapter-1355",
+                syncClient.calls.get(0).currentChapterUrl);
+    }
+
+    @Test
+    public void skipsInvalidChapterCandidatesWithoutLoggingValuesAndContinues() {
+        Novel invalid = new Novel();
+        invalid.setId(73L);
+        invalid.setTitle("InvalidNovel");
+        invalid.setStatus(Novel.Status.READING);
+        invalid.setCurrentChapter("display-secret-731");
+        invalid.setUrl("relative-secret-842");
+        novels.add(invalid);
+
+        Novel later = new Novel();
+        later.setTitle("LaterNovel");
+        later.setStatus(Novel.Status.READING);
+        later.setCurrentChapter("https://example.com/later/chapter-1");
+        novels.add(later);
+        syncClient.respondNextWith(true, 201, null);
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(1, syncClient.calls.size());
+        assertEquals("https://example.com/later/chapter-1",
+                syncClient.calls.get(0).currentChapterUrl);
+        assertEquals(1, log.warnCount("skipped novel id=73 reason=no-valid-chapter-url"));
+        assertEquals(1, log.warnCount());
+        RecordingLogger.Entry warning =
+                log.firstMatchingWarn("skipped novel id=73 reason=no-valid-chapter-url");
+        assertNotNull(warning);
+        assertFalse(warning.message.contains("display-secret-731"));
+        assertFalse(warning.message.contains("relative-secret-842"));
+    }
+
+    @Test
+    public void forwardsUrlValidRawSpacePathUnchanged() {
+        String chapterUrl = "https://example.com/story/chapter one";
+        Novel n = new Novel();
+        n.setTitle("RawSpaceNovel");
+        n.setStatus(Novel.Status.READING);
+        n.setCurrentChapter("  " + chapterUrl + "  ");
+        n.setUrl("https://fallback.example/other/chapter-1");
+        novels.add(n);
+        syncClient.respondNextWith(true, 201, null);
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(1, syncClient.calls.size());
+        assertEquals(chapterUrl, syncClient.calls.get(0).novelUrl);
+        assertEquals(chapterUrl, syncClient.calls.get(0).currentChapterUrl);
+    }
+
+    @Test
     public void prefersCurrentChapterOverUrlWhenBothPresent() {
         Novel n = new Novel();
         n.setTitle("BothNovel");

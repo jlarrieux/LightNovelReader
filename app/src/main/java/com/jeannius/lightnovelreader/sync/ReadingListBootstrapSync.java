@@ -12,6 +12,7 @@ import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
 import com.jeannius.lightnovelreader.model.Novel;
 import com.jeannius.lightnovelreader.tts.TtsServerConfig;
 
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -143,6 +144,8 @@ public final class ReadingListBootstrapSync {
                 }
                 String chapterUrl = resolveChapterUrl(novel);
                 if (chapterUrl == null) {
+                    logger.w("ReadingListBootstrap: skipped novel id=" + novel.getId()
+                            + " reason=no-valid-chapter-url");
                     continue;
                 }
                 String novelUrl = NovelUrlExtractor.extractRecognizedRoyalRoadNovelUrl(chapterUrl);
@@ -203,13 +206,45 @@ public final class ReadingListBootstrapSync {
 
     @Nullable
     private static String resolveChapterUrl(@NonNull Novel novel) {
-        String current = novel.getCurrentChapter();
-        if (current != null && !current.trim().isEmpty()) {
-            return current.trim();
+        String current = null;
+        try {
+            current = novel.getCurrentChapter();
+        } catch (Exception ignored) {
+            // A failed currentChapter accessor makes only this candidate invalid.
         }
-        String url = novel.getUrl();
-        if (url != null && !url.trim().isEmpty()) {
-            return url.trim();
+        String validCurrent = validateChapterUrl(current);
+        if (validCurrent != null) {
+            return validCurrent;
+        }
+
+        String url = null;
+        try {
+            url = novel.getUrl();
+        } catch (Exception ignored) {
+            // A failed url accessor makes only this candidate invalid.
+        }
+        return validateChapterUrl(url);
+    }
+
+    @Nullable
+    private static String validateChapterUrl(@Nullable String candidate) {
+        if (candidate == null) {
+            return null;
+        }
+        String trimmed = candidate.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            URL parsed = new URL(trimmed);
+            String protocol = parsed.getProtocol();
+            String host = parsed.getHost();
+            if (("http".equalsIgnoreCase(protocol) || "https".equalsIgnoreCase(protocol))
+                    && host != null && !host.isEmpty()) {
+                return trimmed;
+            }
+        } catch (Exception ignored) {
+            // Parser and URL accessor failures make this candidate invalid.
         }
         return null;
     }
