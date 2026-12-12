@@ -60,6 +60,7 @@ import com.jeannius.lightnovelreader.tts.TtsPlaybackState;
 import com.jeannius.lightnovelreader.tts.PlaybackStateListener;
 import com.jeannius.lightnovelreader.tts.TtsProviderManager;
 import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
+import com.jeannius.lightnovelreader.sync.ReaderPositionRestorePolicy;
 
 import androidx.core.app.NotificationManagerCompat;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
@@ -86,6 +87,8 @@ public class ReaderFragment extends Fragment {
     private static final String STATE_CURRENT_LINK = "state_current_link";
     private static final String STATE_NEXT_LINK = "state_next_link";
     private static final String STATE_PREVIOUS_LINK = "state_previous_link";
+    private static final String STATE_NOVEL_ID = "state_novel_id";
+    private static final String STATE_LAST_READ_DATE = "state_last_read_date";
     private static final String FREE_WEB_NOVEL_SYNONYMS = "freeWebNovelSynonyms";
     private static final String BLOCKED_STRINGS = "blockedStrings";
     
@@ -101,10 +104,14 @@ public class ReaderFragment extends Fragment {
     private TextView loadingText;
     
     private String currentLink = "";
+    private String latestSavedPositionUrl = "";
     private String nextLink = "";
     private String previousLink = "";
     private String titleAndHost = "";
     private StringBuffer tempText;
+    private long displayedNovelId;
+    private long displayedChapterLastReadDate;
+    private boolean savedPositionReconciliationAttempted;
     
     private TextToSpeech t1;
     private TtsUtteranceListener ttsUtteranceListener;
@@ -305,6 +312,8 @@ public class ReaderFragment extends Fragment {
         outState.putString(STATE_CURRENT_LINK, currentLink);
         outState.putString(STATE_NEXT_LINK, nextLink);
         outState.putString(STATE_PREVIOUS_LINK, previousLink);
+        outState.putLong(STATE_NOVEL_ID, displayedNovelId);
+        outState.putLong(STATE_LAST_READ_DATE, displayedChapterLastReadDate);
         if (tempText != null && tempText.length() > 0 && getContext() != null) {
             saveLocally(tempText.toString(), READER_CONTENT_CACHE, getContext());
         }
@@ -317,39 +326,143 @@ public class ReaderFragment extends Fragment {
             currentLink = savedInstanceState.getString(STATE_CURRENT_LINK, "");
             nextLink = savedInstanceState.getString(STATE_NEXT_LINK, "");
             previousLink = savedInstanceState.getString(STATE_PREVIOUS_LINK, "");
+            displayedNovelId = savedInstanceState.getLong(STATE_NOVEL_ID, 0L);
+            displayedChapterLastReadDate = savedInstanceState.getLong(
+                    STATE_LAST_READ_DATE, 0L);
 
             if (getContext() != null) {
                 String cachedContent = loadFromLocal(READER_CONTENT_CACHE, getContext());
-                if (!cachedContent.isEmpty()) {
-                    tempText = new StringBuffer(cachedContent);
-                    fullTextEditText.setText(cachedContent);
-                }
+                tempText = cachedContent.isEmpty() ? null : new StringBuffer(cachedContent);
+                fullTextEditText.setText(cachedContent);
             }
 
+            urlEditText.setText(currentLink);
+            nextButton.setEnabled(!nextLink.isEmpty());
+            previousButton.setEnabled(!previousLink.isEmpty());
             if (!currentLink.isEmpty()) {
-                urlEditText.setText(currentLink);
-                nextButton.setEnabled(!nextLink.isEmpty());
-                previousButton.setEnabled(!previousLink.isEmpty());
-
-                // Rebind titleAndHost and currentNovel from database for notes functionality
-                if (getContext() != null) {
-                    try {
-                        Novel novel = databaseHelper.getNovelByUrl(currentLink);
-                        if (novel != null) {
-                            currentNovel = novel;
-                            URL url = new URL(currentLink);
-                            titleAndHost = novel.getTitle() + " - " + url.getHost();
-                        }
-                    } catch (Exception e) {
-                        JeanniusLogger.log("ReaderFragment: Error rebinding novel on restore: " + e.getMessage());
-                    }
-                }
-
                 TtsOfflineQueue.TtsUiState restoredState =
                         TtsJobClient.getInstance(requireContext())
                                 .getOfflineQueue().getState(currentLink);
                 updateTtsStatusDisplay(restoredState);
             }
+
+            bindRestoredNovelById(displayedNovelId);
+            reconcileSavedPositionIfNewer();
+        }
+    }
+
+    private void bindRestoredNovelById(long novelId) {
+        currentNovel = null;
+        titleAndHost = "";
+        personalNotesEditText.setText("");
+        if (novelId <= 0) return;
+
+        Novel novel;
+        try {
+            novel = databaseHelper.getNovelById(novelId);
+        } catch (RuntimeException error) {
+            JeanniusLogger.log("ReaderFragment: Unable to restore novel binding: "
+                    + error.getClass().getSimpleName());
+            return;
+        }
+        if (novel == null) return;
+
+        currentNovel = novel;
+        try {
+            URL url = new URL(currentLink);
+            titleAndHost = novel.getTitle() + " - " + url.getHost();
+        } catch (Exception error) {
+            JeanniusLogger.log("ReaderFragment: Unable to restore notes title: "
+                    + error.getClass().getSimpleName());
+        }
+        String notes = novel.getPersonalNotes();
+        personalNotesEditText.setText(notes == null ? "" : notes);
+    }
+
+    private void reconcileSavedPositionIfNewer() {
+        if (savedPositionReconciliationAttempted || getContext() == null) return;
+
+        latestSavedPositionUrl = loadFromLocal(CURRENT_LINK_FILE_NAME, getContext());
+        Novel savedPositionNovel = null;
+        if (latestSavedPositionUrl != null && !latestSavedPositionUrl.isEmpty()) {
+            try {
+                savedPositionNovel = databaseHelper.getNovelByUrl(latestSavedPositionUrl);
+            } catch (RuntimeException error) {
+                JeanniusLogger.log("ReaderFragment: Unable to resolve saved position: "
+                        + error.getClass().getSimpleName());
+                return;
+            }
+        }
+
+        long savedPositionNovelId = savedPositionNovel == null
+                ? 0L : savedPositionNovel.getId();
+        long savedPositionLastReadDate = savedPositionNovel == null
+                ? 0L : savedPositionNovel.getLastReadDate();
+        if (!ReaderPositionRestorePolicy.shouldReconcileSavedPosition(
+                true, false, currentLink, latestSavedPositionUrl, displayedNovelId,
+                savedPositionNovelId, displayedChapterLastReadDate,
+                savedPositionLastReadDate)) {
+            return;
+        }
+        if (!isValidURL(latestSavedPositionUrl)) return;
+
+        ReaderRestorationSnapshot restorationFallback = captureRestorationSnapshot();
+        savedPositionReconciliationAttempted = true;
+        urlEditText.setText(latestSavedPositionUrl);
+        loadNovelContent(restorationFallback);
+    }
+
+    private ReaderRestorationSnapshot captureRestorationSnapshot() {
+        String cachedText = tempText == null ? null : tempText.toString();
+        return new ReaderRestorationSnapshot(currentLink, nextLink, previousLink,
+                cachedText, currentNovel, titleAndHost,
+                personalNotesEditText.getText().toString(), displayedNovelId,
+                displayedChapterLastReadDate);
+    }
+
+    private void restoreReaderSnapshot(ReaderRestorationSnapshot snapshot) {
+        currentLink = snapshot.currentLink;
+        nextLink = snapshot.nextLink;
+        previousLink = snapshot.previousLink;
+        currentNovel = snapshot.currentNovel;
+        titleAndHost = snapshot.titleAndHost;
+        displayedNovelId = snapshot.novelId;
+        displayedChapterLastReadDate = snapshot.lastReadDate;
+        tempText = snapshot.cachedText == null ? null : new StringBuffer(snapshot.cachedText);
+
+        urlEditText.setText(currentLink);
+        nextButton.setEnabled(!nextLink.isEmpty());
+        previousButton.setEnabled(!previousLink.isEmpty());
+        fullTextEditText.setText(snapshot.cachedText == null ? "" : snapshot.cachedText);
+        personalNotesEditText.setText(snapshot.notes);
+        loadingLayout.setVisibility(View.GONE);
+        fullTextEditText.setVisibility(View.VISIBLE);
+    }
+
+    private static final class ReaderRestorationSnapshot {
+        private final String currentLink;
+        private final String nextLink;
+        private final String previousLink;
+        private final String cachedText;
+        private final Novel currentNovel;
+        private final String titleAndHost;
+        private final String notes;
+        private final long novelId;
+        private final long lastReadDate;
+
+        private ReaderRestorationSnapshot(String currentLink, String nextLink,
+                                          String previousLink, String cachedText,
+                                          Novel currentNovel, String titleAndHost,
+                                          String notes, long novelId, long lastReadDate) {
+            this.currentLink = currentLink;
+            this.nextLink = nextLink;
+            this.previousLink = previousLink;
+            this.cachedText = cachedText;
+            this.currentNovel = currentNovel;
+            this.titleAndHost = titleAndHost;
+            this.notes = notes;
+            this.novelId = novelId;
+            this.lastReadDate = lastReadDate;
         }
     }
 
@@ -425,7 +538,8 @@ public class ReaderFragment extends Fragment {
     }
     
     private void loadSavedData() {
-        currentLink = loadFromLocal(CURRENT_LINK_FILE_NAME, getContext());
+        latestSavedPositionUrl = loadFromLocal(CURRENT_LINK_FILE_NAME, getContext());
+        currentLink = latestSavedPositionUrl;
         
         // Only set URL if no URL argument was passed
         Bundle args = getArguments();
@@ -490,6 +604,10 @@ public class ReaderFragment extends Fragment {
     }
     
     private void loadNovelContent() {
+        loadNovelContent(null);
+    }
+
+    private void loadNovelContent(@Nullable ReaderRestorationSnapshot restorationFallback) {
         cancelCachedPlayCheck();
         String url = urlEditText.getText().toString();
         if (url.isEmpty()) {
@@ -518,13 +636,28 @@ public class ReaderFragment extends Fragment {
         fullTextEditText.setVisibility(View.GONE);
         loadingText.setText("Loading novel content...");
         
-        CompletableFuture<WebParserResponse> future = testFuture != null
-                ? testFuture
-                : URLHandler.getInstance().handleURL(url, freeNovelSynonyms, blockedStringsSet);
+        CompletableFuture<WebParserResponse> future;
+        try {
+            future = testFuture != null
+                    ? testFuture
+                    : URLHandler.getInstance().handleURL(url, freeNovelSynonyms, blockedStringsSet);
+        } catch (RuntimeException error) {
+            if (restorationFallback != null) {
+                restoreReaderSnapshot(restorationFallback);
+                JeanniusLogger.log("ReaderFragment: Saved-position open failed before request: "
+                        + error.getClass().getSimpleName());
+                return;
+            }
+            throw error;
+        }
         future.thenAccept(webParserResponse -> {
             if (!isAdded()) return;
             getActivity().runOnUiThread(() -> {
                 if (!isAdded() || !chapterHandoff.isCurrentLoad(loadGeneration, url)) return;
+                if (restorationFallback != null && !hasChapterContent(webParserResponse)) {
+                    restoreReaderSnapshot(restorationFallback);
+                    return;
+                }
                 // Hide loading spinner and show text
                 loadingLayout.setVisibility(View.GONE);
                 fullTextEditText.setVisibility(View.VISIBLE);
@@ -575,6 +708,7 @@ public class ReaderFragment extends Fragment {
 
                 tempText = webParserResponse.text;
                 if (tempText != null && tempText.length() > 0) {
+                    captureDisplayedNovelIdentity();
                     fullTextEditText.setText(tempText.toString());
                     // Cache rendered content for state restoration
                     if (getContext() != null) {
@@ -585,6 +719,8 @@ public class ReaderFragment extends Fragment {
                         initiateTtsProviderFlow();
                     }
                 } else {
+                    displayedNovelId = 0L;
+                    displayedChapterLastReadDate = 0L;
                     launchTtsAfterLoad = false;
                     fullTextEditText.setText("No content found for this URL. Please check the URL or try a different chapter.");
                 }
@@ -596,6 +732,12 @@ public class ReaderFragment extends Fragment {
                 if (!isAdded() || !chapterHandoff.isCurrentLoad(loadGeneration, url)) return;
                 launchTtsAfterLoad = false;
 
+                if (restorationFallback != null) {
+                    restoreReaderSnapshot(restorationFallback);
+                    JeanniusLogger.log("ReaderFragment: Saved-position open failed; restored cached chapter");
+                    return;
+                }
+
                 loadingLayout.setVisibility(View.GONE);
                 fullTextEditText.setVisibility(View.VISIBLE);
                 fullTextEditText.setText("Error loading content: " + ex.getMessage());
@@ -603,6 +745,22 @@ public class ReaderFragment extends Fragment {
             });
             return null;
         });
+    }
+
+    private boolean hasChapterContent(@Nullable WebParserResponse response) {
+        return response != null && response.text != null && response.text.length() > 0;
+    }
+
+    private void captureDisplayedNovelIdentity() {
+        if (currentNovel == null || currentNovel.getId() <= 0
+                || currentNovel.getLastReadDate() <= 0
+                || !currentLink.equals(currentNovel.getUrl())) {
+            displayedNovelId = 0L;
+            displayedChapterLastReadDate = 0L;
+            return;
+        }
+        displayedNovelId = currentNovel.getId();
+        displayedChapterLastReadDate = currentNovel.getLastReadDate();
     }
     
     private void initiateTtsProviderFlow() {

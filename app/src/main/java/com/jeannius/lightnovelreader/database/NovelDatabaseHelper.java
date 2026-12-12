@@ -192,6 +192,22 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         
         return novel;
     }
+
+    // Get novel by ID without changing its saved reading position
+    public Novel getNovelById(long id) {
+        if (id <= 0) return null;
+
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor cursor = db.query(TABLE_NOVELS, null,
+                COLUMN_ID + " = ?", new String[]{String.valueOf(id)},
+                null, null, null);
+
+        try {
+            return cursor.moveToFirst() ? cursorToNovel(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
     
     // Get all novels
     public List<Novel> getAllNovels() {

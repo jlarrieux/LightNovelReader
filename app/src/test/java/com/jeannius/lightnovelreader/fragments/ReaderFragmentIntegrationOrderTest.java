@@ -1,6 +1,8 @@
 package com.jeannius.lightnovelreader.fragments;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.jeannius.lightnovelreader.tts.CachedPlaybackCoordinator;
 
@@ -201,6 +203,41 @@ public class ReaderFragmentIntegrationOrderTest {
                 < previous.indexOf("if (previousLink == null"));
     }
 
+    @Test
+    public void restoredPositionLoadsOnceAndFallsBackWithoutRetry() throws IOException {
+        String source = readReaderSource();
+        String reconciliation = methodBody(source,
+                "private void reconcileSavedPositionIfNewer()",
+                "private ReaderRestorationSnapshot captureRestorationSnapshot()");
+        int attemptGuard = reconciliation.indexOf("savedPositionReconciliationAttempted = true");
+        int load = reconciliation.indexOf("loadNovelContent(restorationFallback);");
+
+        assertTrue(reconciliation.contains(
+                "ReaderPositionRestorePolicy.shouldReconcileSavedPosition("));
+        assertEquals("a qualifying restoration has one ordinary-load call", 1,
+                countOccurrences(reconciliation, "loadNovelContent(restorationFallback);"));
+        assertTrue("the one-attempt guard is set before the load",
+                attemptGuard >= 0 && load > attemptGuard);
+
+        String contentLoad = methodBody(source,
+                "private void loadNovelContent(@Nullable ReaderRestorationSnapshot restorationFallback)",
+                "private boolean hasChapterContent(");
+        assertEquals("the successful ordinary path saves the position once", 1,
+                countOccurrences(contentLoad, "readingPositionRepository.saveReadingPosition("));
+        assertTrue(contentLoad.contains("!hasChapterContent(webParserResponse)"));
+        assertTrue(contentLoad.contains("Saved-position open failed; restored cached chapter"));
+        assertTrue(contentLoad.contains("restoreReaderSnapshot(restorationFallback)"));
+
+        String fallback = methodBody(source, "private void restoreReaderSnapshot(",
+                "private static final class ReaderRestorationSnapshot");
+        assertTrue(fallback.contains("snapshot.cachedText"));
+        assertTrue(fallback.contains("currentLink = snapshot.currentLink"));
+        assertTrue(fallback.contains("nextLink = snapshot.nextLink"));
+        assertTrue(fallback.contains("previousLink = snapshot.previousLink"));
+        assertFalse("fallback restores the cached chapter without starting another load",
+                fallback.contains("loadNovelContent("));
+    }
+
     private static String readReaderSource() throws IOException {
         Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
         return new String(Files.readAllBytes(sourcePath));
@@ -211,5 +248,15 @@ public class ReaderFragmentIntegrationOrderTest {
         int end = source.indexOf(endMarker, start);
         assertTrue(start >= 0 && end > start);
         return source.substring(start, end);
+    }
+
+    private static int countOccurrences(String source, String value) {
+        int count = 0;
+        int offset = 0;
+        while ((offset = source.indexOf(value, offset)) >= 0) {
+            count++;
+            offset += value.length();
+        }
+        return count;
     }
 }
