@@ -132,7 +132,10 @@ public class ReaderFragment extends Fragment {
     private TtsPlaybackService playbackService;
     private boolean serviceBound = false;
     private boolean serviceBindRequested = false;
+    private Context playbackServiceBindingContext;
+    private boolean playbackViewDestroyed;
     private long currentPlaybackRequestId;
+    private long pendingPreparationCancellationId;
     private long deferredPreparationRequestId;
     private Runnable deferredPreparationWork;
     private String pendingPlaybackChapterUrl;
@@ -158,8 +161,17 @@ public class ReaderFragment extends Fragment {
         public void onServiceConnected(ComponentName name, IBinder service) {
             TtsPlaybackService.LocalBinder binder = (TtsPlaybackService.LocalBinder) service;
             playbackService = binder.getService();
-            playbackService.setAudioCacheManager(TtsJobClient.getInstance(requireContext()).getAudioCacheManager());
             serviceBound = true;
+            if (pendingPreparationCancellationId != 0L) {
+                long requestId = pendingPreparationCancellationId;
+                pendingPreparationCancellationId = 0L;
+                playbackService.cancelPlaybackPreparation(requestId);
+                if (playbackViewDestroyed) {
+                    unbindPlaybackService();
+                    return;
+                }
+            }
+            playbackService.setAudioCacheManager(TtsJobClient.getInstance(requireContext()).getAudioCacheManager());
             // Drain any uncommitted picker speed before reading getSpeed, so the label
             // reflects the freshly-applied value rather than the service's prior speed.
             if (pendingPickerSpeed != null) {
@@ -253,6 +265,7 @@ public class ReaderFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        playbackViewDestroyed = false;
 
         // Set currentLink from args before state bootstrap so it uses the correct chapter
         if (savedInstanceState == null) {
@@ -689,9 +702,21 @@ public class ReaderFragment extends Fragment {
         if (serviceBound || serviceBindRequested) return true;
         if (!isAdded()) return false;
         Intent serviceIntent = new Intent(requireContext(), TtsPlaybackService.class);
-        serviceBindRequested = requireContext().bindService(
+        Context bindingContext = requireContext().getApplicationContext();
+        serviceBindRequested = bindingContext.bindService(
                 serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+        playbackServiceBindingContext = serviceBindRequested ? bindingContext : null;
         return serviceBindRequested;
+    }
+
+    private void unbindPlaybackService() {
+        if (!serviceBindRequested) return;
+        Context bindingContext = playbackServiceBindingContext;
+        if (bindingContext != null) bindingContext.unbindService(serviceConnection);
+        playbackServiceBindingContext = null;
+        serviceBindRequested = false;
+        serviceBound = false;
+        playbackService = null;
     }
 
     private void runAfterPreparationAccepted(long requestId, Runnable work) {
@@ -1286,11 +1311,17 @@ public class ReaderFragment extends Fragment {
                     .setAction(TtsPlaybackService.ACTION_CANCEL_PREPARATION)
                     .putExtra(TtsPlaybackService.EXTRA_PREPARATION_ID, requestId);
             try {
-                requireContext().startService(cancelIntent);
+                ComponentName cancellationStart = requireContext().startService(cancelIntent);
+                if (cancellationStart == null) {
+                    retainPreparationCancellationUntilBound(requestId,
+                            "service did not accept cancellation");
+                }
             } catch (RuntimeException error) {
-                JeanniusLogger.log("ReaderTTS", "Playback preparation cancellation refused: "
-                        + error.getClass().getSimpleName());
+                retainPreparationCancellationUntilBound(requestId,
+                        error.getClass().getSimpleName());
             }
+        } else {
+            retainPreparationCancellationUntilBound(requestId, "reader context unavailable");
         }
         currentPlaybackRequestId = 0L;
         if (deferredPreparationRequestId == requestId) {
@@ -1299,6 +1330,12 @@ public class ReaderFragment extends Fragment {
         }
         clearPendingPlayback(requestId);
         if (message != null && isAdded()) toastUser(message);
+    }
+
+    private void retainPreparationCancellationUntilBound(long requestId, String reason) {
+        pendingPreparationCancellationId = Math.max(
+                pendingPreparationCancellationId, requestId);
+        JeanniusLogger.log("ReaderTTS", "Playback preparation cancellation retained: " + reason);
     }
 
 
@@ -1317,6 +1354,7 @@ public class ReaderFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        playbackViewDestroyed = true;
         cancelCachedPlayCheck();
         chapterHandoff.invalidate();
         if (currentPlaybackRequestId != 0L) {
@@ -1333,11 +1371,8 @@ public class ReaderFragment extends Fragment {
             playbackService.removePlaybackStateListener(playbackStateListener);
             playbackStateListener = null;
         }
-        if (serviceBindRequested) {
-            requireContext().unbindService(serviceConnection);
-            serviceBindRequested = false;
-            serviceBound = false;
-            playbackService = null;
+        if (serviceBindRequested && pendingPreparationCancellationId == 0L) {
+            unbindPlaybackService();
         }
         TtsJobClient client = TtsJobClient.getInstance(requireContext());
         if (stateListener != null) {

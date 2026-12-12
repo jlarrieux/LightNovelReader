@@ -72,6 +72,14 @@ class PlaybackServiceLifecycleTest {
         assertNull(canceled.preparationId)
         assertFalse(canceled.started)
         assertNull(PlaybackServiceLifecycle.cancelPreparation(prepared, 13L))
+
+        val canceledBeforeStart = PlaybackServiceLifecycle.cancelPreparation(
+            PlaybackServiceLifecycle.State(), 15L
+        )!!
+        assertEquals(15L, canceledBeforeStart.latestRequestId)
+        assertNull(PlaybackServiceLifecycle.beginPreparation(canceledBeforeStart, 15L))
+        assertNull(canceledBeforeStart.preparationId)
+        assertFalse(canceledBeforeStart.started)
     }
 
     @Test

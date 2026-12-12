@@ -262,9 +262,10 @@ public class TtsPlaybackService extends Service {
                     return START_NOT_STICKY;
                 case ACTION_CANCEL_PREPARATION:
                     long canceledRequestId = intent.getLongExtra(EXTRA_PREPARATION_ID, 0L);
-                    if (!cancelPlaybackPreparation(canceledRequestId)
-                            && preparationRequestId == null
-                            && playbackState == TtsPlaybackState.STOPPED) {
+                    cancelPlaybackPreparation(canceledRequestId);
+                    if (preparationRequestId == null
+                            && playbackState == TtsPlaybackState.STOPPED
+                            && !serviceStarted) {
                         stopSelf(startId);
                     }
                     return START_NOT_STICKY;
@@ -336,6 +337,8 @@ public class TtsPlaybackService extends Service {
     }
 
     public boolean cancelPlaybackPreparation(long requestId) {
+        boolean matchingPreparation = PlaybackServiceLifecycle.acceptsPreparation(
+                lifecycleState(), requestId);
         PlaybackServiceLifecycle.State canceled =
                 PlaybackServiceLifecycle.cancelPreparation(lifecycleState(), requestId);
         if (canceled == null) return false;
@@ -346,7 +349,7 @@ public class TtsPlaybackService extends Service {
             preparationForegroundRequestId = null;
             stopForeground(STOP_FOREGROUND_REMOVE);
         }
-        if (!canceled.getPlaybackActive()) {
+        if (matchingPreparation && !canceled.getPlaybackActive()) {
             stopSelf();
         }
         return true;

@@ -64,8 +64,19 @@ object PlaybackServiceLifecycle {
 
     @JvmStatic
     fun cancelPreparation(state: State, requestId: Long): State? {
-        if (!acceptsPreparation(state, requestId)) return null
-        return state.copy(preparationId = null, started = state.playbackActive)
+        if (requestId <= 0L || requestId < state.latestRequestId) return null
+        if (acceptsPreparation(state, requestId)) {
+            return state.copy(preparationId = null, started = state.playbackActive)
+        }
+        if (requestId == state.latestRequestId) return null
+
+        // A cancellation can reach the service before its start command. Keep a
+        // tombstone so the late preparation cannot revive this request.
+        return state.copy(
+            preparationId = null,
+            started = state.playbackActive,
+            latestRequestId = requestId
+        )
     }
 
     @JvmStatic
