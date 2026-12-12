@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
 
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -134,6 +135,25 @@ public class TtsJobClientOfflineTest {
         assertFalse(request.getPath().contains("/audio"));
     }
 
+    @Test
+    public void offlineQueueStartsForFirstLeaseAndStopsAfterLastLease() throws Exception {
+        when(context.getSystemService(Context.CONNECTIVITY_SERVICE))
+                .thenReturn(mock(ConnectivityManager.class));
+        assertTrue(isOfflineQueueShutdown());
+
+        TtsJobClient.OfflineQueueLease readerLease = client.acquireOfflineQueueLease(context);
+        assertFalse(isOfflineQueueShutdown());
+        TtsJobClient.OfflineQueueLease serviceLease = client.acquireOfflineQueueLease(context);
+        assertFalse(isOfflineQueueShutdown());
+
+        readerLease.release();
+        assertFalse(isOfflineQueueShutdown());
+        serviceLease.close();
+        assertTrue(isOfflineQueueShutdown());
+        serviceLease.close();
+        assertTrue(isOfflineQueueShutdown());
+    }
+
     private static void assertNotReady(java.util.concurrent.CompletableFuture<File> future)
             throws Exception {
         try {
@@ -161,5 +181,11 @@ public class TtsJobClientOfflineTest {
         } else if (executor instanceof ScheduledExecutorService) {
             ((ScheduledExecutorService) executor).shutdownNow();
         }
+    }
+
+    private boolean isOfflineQueueShutdown() throws Exception {
+        Field field = TtsOfflineQueue.class.getDeclaredField("shutdown");
+        field.setAccessible(true);
+        return field.getBoolean(offlineQueue);
     }
 }

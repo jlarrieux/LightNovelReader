@@ -238,6 +238,50 @@ public class ReaderFragmentIntegrationOrderTest {
                 fallback.contains("loadNovelContent("));
     }
 
+    @Test
+    public void readerReleasesOnlyItsQueueLeaseAndInvalidatesPrefetchOnContextChanges()
+            throws IOException {
+        String source = readReaderSource();
+        String teardown = methodBody(source, "public void onDestroyView()",
+                "public void onDestroy()");
+        assertTrue(teardown.contains("prefetcher.shutdown()"));
+        assertTrue(teardown.contains("offlineQueueLease.release()"));
+        assertFalse("reader teardown must not cancel service-owned client futures",
+                teardown.contains("client.cancelAll()"));
+        assertFalse("reader teardown must release only its own queue lease",
+                teardown.contains("client.shutdownOfflineQueue()"));
+        assertFalse("reader teardown must leave active service prefetch intact",
+                teardown.contains("playbackService.clearNextChapterCandidate()")
+                        || teardown.contains("playbackService.stop()"));
+
+        String navigation = methodBody(source, "private void clearCandidateBeforeExplicitNavigation()",
+                "private void invalidateServicePrefetchForContextChange()");
+        assertTrue(navigation.contains("prefetcher.cancelPrefetch()"));
+
+        String providerFlow = methodBody(source, "private void initiateTtsProviderFlow()",
+                "private long beginInAppPlaybackRequest()");
+        assertEquals("both provider choices invalidate stale prefetch context", 2,
+                countOccurrences(providerFlow,
+                        "invalidateServicePrefetchForProviderSelection();"));
+        String invalidation = methodBody(source,
+                "private void invalidateServicePrefetchForContextChange()",
+                "private void invalidateServicePrefetchForProviderSelection()");
+        assertTrue(invalidation.contains("playbackService.clearNextChapterCandidate()"));
+        assertTrue(invalidation.contains("clearServiceCandidateOnBind = true"));
+
+        String next = methodBody(source, "private void executeNext()",
+                "private void executePrevious()");
+        String previous = methodBody(source, "private void executePrevious()",
+                "private boolean isValidURL(");
+        assertFalse("chapter navigation must not cancel unrelated client futures",
+                next.contains("cancelAll()") || previous.contains("cancelAll()"));
+        String playbackCancellation = methodBody(source,
+                "private void cancelCachedPlayCheck()",
+                "private void cancelPlaybackDownload()");
+        assertTrue("reader cancellation remains scoped to its own download",
+                playbackCancellation.contains("cancelPlaybackDownload()"));
+    }
+
     private static String readReaderSource() throws IOException {
         Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
         return new String(Files.readAllBytes(sourcePath));

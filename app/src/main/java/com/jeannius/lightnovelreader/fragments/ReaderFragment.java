@@ -125,6 +125,7 @@ public class ReaderFragment extends Fragment {
     private boolean launchTtsAfterLoad = false;
     private TtsProviderManager ttsProviderManager;
     private TtsOfflineQueue.StateListener stateListener;
+    private TtsJobClient.OfflineQueueLease offlineQueueLease;
     private ChapterPrefetcher prefetcher;
     private final ReaderChapterHandoff chapterHandoff = new ReaderChapterHandoff();
     private boolean clearServiceCandidateOnBind;
@@ -156,6 +157,7 @@ public class ReaderFragment extends Fragment {
     private final CachedPlaybackCoordinator cachedPlaybackCoordinator =
             new CachedPlaybackCoordinator();
     private CompletableFuture<File> cachedPlayFuture;
+    private CompletableFuture<File> playbackDownloadFuture;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -278,7 +280,7 @@ public class ReaderFragment extends Fragment {
         }
 
         TtsJobClient client = TtsJobClient.getInstance(requireContext());
-        client.startOfflineQueue(requireContext());
+        offlineQueueLease = client.acquireOfflineQueueLease(requireContext());
         stateListener = (chapterUrl, state) -> {
             if (!isAdded()) return;
             if (chapterUrl.equals(currentLink)) {
@@ -569,12 +571,27 @@ public class ReaderFragment extends Fragment {
     private void clearCandidateBeforeExplicitNavigation() {
         chapterHandoff.invalidate();
         if (prefetcher != null) prefetcher.cancelPrefetch();
+        if (currentPlaybackRequestId != 0L) {
+            failPlaybackRequest(currentPlaybackRequestId, null);
+        }
+        invalidateServicePrefetchForContextChange();
+    }
+
+    private void invalidateServicePrefetchForContextChange() {
         if (serviceBound && playbackService != null) {
             playbackService.clearNextChapterCandidate();
             clearServiceCandidateOnBind = false;
         } else {
             clearServiceCandidateOnBind = true;
         }
+    }
+
+    private void invalidateServicePrefetchForProviderSelection() {
+        if (currentPlaybackRequestId != 0L) {
+            failPlaybackRequest(currentPlaybackRequestId, null);
+        }
+        cancelCachedPlayCheck();
+        invalidateServicePrefetchForContextChange();
     }
 
     private void offerPrefetchedCandidate(long loadGeneration,
@@ -625,12 +642,10 @@ public class ReaderFragment extends Fragment {
 
         long loadGeneration = chapterHandoff.beginLoad(url);
         if (prefetcher != null) prefetcher.cancelPrefetch();
-        if (serviceBound && playbackService != null) {
-            playbackService.clearNextChapterCandidate();
-            clearServiceCandidateOnBind = false;
-        } else {
-            clearServiceCandidateOnBind = true;
+        if (currentPlaybackRequestId != 0L) {
+            failPlaybackRequest(currentPlaybackRequestId, null);
         }
+        invalidateServicePrefetchForContextChange();
         
         // Show loading spinner and hide text
         loadingLayout.setVisibility(View.VISIBLE);
@@ -773,6 +788,7 @@ public class ReaderFragment extends Fragment {
         TtsProviderManager.ProviderCallback callback = new TtsProviderManager.ProviderCallback() {
             @Override
             public void onS1MiniSelected() {
+                invalidateServicePrefetchForProviderSelection();
                 long requestId = beginInAppPlaybackRequest();
                 if (requestId == 0L) return;
                 runAfterPreparationAccepted(requestId,
@@ -781,6 +797,7 @@ public class ReaderFragment extends Fragment {
 
             @Override
             public void onVoiceAloudSelected() {
+                invalidateServicePrefetchForProviderSelection();
                 launchTtsApp();
             }
         };
@@ -930,12 +947,15 @@ public class ReaderFragment extends Fragment {
             failPlaybackRequest(requestId, "Unable to prepare cached audio");
             return;
         }
+        playbackDownloadFuture = download;
         download.thenAcceptAsync(file -> {
+            if (playbackDownloadFuture == download) playbackDownloadFuture = null;
             if (!isAdded() || !isCurrentPlaybackRequest(requestId)) return;
             String readyKey = TtsJobClient.buildIdempotencyKey(
                     chapterUrl, text, TtsJobClient.VOICE);
             playOrDeferUntilServiceBound(chapterUrl, readyKey, requestId);
         }, ContextCompat.getMainExecutor(requireContext())).exceptionally(ex -> {
+            if (playbackDownloadFuture == download) playbackDownloadFuture = null;
             if (!isAdded() || !isCurrentPlaybackRequest(requestId)) return null;
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             requireActivity().runOnUiThread(() -> {
@@ -1013,6 +1033,7 @@ public class ReaderFragment extends Fragment {
     }
 
     private void cancelCachedPlayCheck() {
+        cancelPlaybackDownload();
         boolean ownsCheckingIndicator = cachedPlaybackCoordinator.invalidate();
         CompletableFuture<File> future = cachedPlayFuture;
         cachedPlayFuture = null;
@@ -1020,6 +1041,12 @@ public class ReaderFragment extends Fragment {
         if (ownsCheckingIndicator && loadingLayout != null) {
             loadingLayout.setVisibility(View.GONE);
         }
+    }
+
+    private void cancelPlaybackDownload() {
+        CompletableFuture<File> future = playbackDownloadFuture;
+        playbackDownloadFuture = null;
+        if (future != null) future.cancel(true);
     }
 
     private void updateTtsStatusDisplay(TtsOfflineQueue.TtsUiState state) {
@@ -1084,7 +1111,6 @@ public class ReaderFragment extends Fragment {
                     && playbackService.getPlaybackState() != TtsPlaybackState.STOPPED) {
                 playbackService.stop();
             }
-            TtsJobClient.getInstance(requireContext()).cancelAll();
             urlEditText.setText(nextLink);
             JeanniusLogger.log("nextLink", nextLink);
             loadNovelContent();
@@ -1103,7 +1129,6 @@ public class ReaderFragment extends Fragment {
                     && playbackService.getPlaybackState() != TtsPlaybackState.STOPPED) {
                 playbackService.stop();
             }
-            TtsJobClient.getInstance(requireContext()).cancelAll();
             urlEditText.setText(previousLink);
             JeanniusLogger.log("previousLink", previousLink);
             loadNovelContent();
@@ -1377,6 +1402,7 @@ public class ReaderFragment extends Fragment {
 
     private void failPlaybackRequest(long requestId, String message) {
         if (!isCurrentPlaybackRequest(requestId)) return;
+        cancelPlaybackDownload();
         if (serviceBound && playbackService != null) {
             playbackService.cancelPlaybackPreparation(requestId);
         } else if (getContext() != null) {
@@ -1447,8 +1473,10 @@ public class ReaderFragment extends Fragment {
             client.getOfflineQueue().removeStateListener(stateListener);
             stateListener = null;
         }
-        client.cancelAll();
-        client.shutdownOfflineQueue();
+        if (offlineQueueLease != null) {
+            offlineQueueLease.release();
+            offlineQueueLease = null;
+        }
         super.onDestroyView();
     }
 

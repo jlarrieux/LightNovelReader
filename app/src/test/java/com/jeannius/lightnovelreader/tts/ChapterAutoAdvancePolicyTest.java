@@ -8,23 +8,32 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.net.Uri;
+import android.content.Context;
 import android.os.Handler;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+
+import com.jeannius.lightnovelreader.SaverLoaderUtils;
+import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
+import com.jeannius.lightnovelreader.model.Novel;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -39,12 +48,15 @@ import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
 import com.jeannius.lightnovelreader.sync.ReadingPositionSyncClient;
@@ -113,6 +125,23 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     @Test
+    public void serviceStopsAtCurrentChapterWhenDirectNextAudioIsNotReady() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        fixture.cacheManager.markLoaded("current-key");
+        setCurrentChapter(fixture.service, "current", "current-key");
+
+        completeChapter(fixture.service, true);
+
+        assertEquals(TtsPlaybackState.STOPPED, fixture.service.getPlaybackState());
+        assertNull(fixture.service.getCurrentChapterUrl());
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+        assertFalse(fixture.cacheManager.isLoaded("current-key"));
+        verify(fixture.service, never()).onReadingPositionAdvanced(any());
+        verify(fixture.player, never()).setMediaItem(any());
+    }
+
+    @Test
     public void serviceKeepsCandidateWhenEndOfChapterSleepTakesPrecedence() throws Exception {
         ServiceFixture fixture = newServiceFixture();
         fixture.storeAudio("current-key");
@@ -140,12 +169,13 @@ public class ChapterAutoAdvancePolicyTest {
         setCurrentChapter(fixture.service, "current-source", "current-key");
         NextChapterCandidate candidate =
                 candidate("other-source", "other-next", "next-key", confirmed);
-        assertTrue(fixture.service.setNextChapterCandidate(candidate));
+        assertFalse(fixture.service.setNextChapterCandidate(candidate));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
 
         completeChapter(fixture.service, true);
 
         assertEquals(TtsPlaybackState.STOPPED, fixture.service.getPlaybackState());
-        assertSame(candidate, getField(fixture.service, "nextChapterCandidate"));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
         assertFalse(fixture.cacheManager.isLoaded("next-key"));
         verify(fixture.player, never()).setMediaItem(any());
     }
@@ -295,6 +325,197 @@ public class ChapterAutoAdvancePolicyTest {
         }
     }
 
+    @Test
+    public void serviceStartsOneDirectPrefetchOnlyAfterAcceptedChapterStartsPlaying()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        fixture.cacheManager.markLoaded("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "source", "current-key");
+        NextChapterCandidate accepted = candidate("source", "next", "next-key", confirmed);
+        assertTrue(fixture.service.setNextChapterCandidate(accepted));
+
+        Context appContext = mock(Context.class);
+        doReturn(appContext).when(fixture.service).getApplicationContext();
+        ChapterPrefetcher owner = mock(ChapterPrefetcher.class);
+        setField(fixture.service, "servicePrefetcher", owner);
+        Handler handler = (Handler) getField(fixture.service, "handler");
+        doAnswer(invocation -> {
+            ((Runnable) invocation.getArgument(0)).run();
+            return true;
+        }).when(handler).post(any(Runnable.class));
+
+        NovelDatabaseHelper database = mock(NovelDatabaseHelper.class);
+        Novel novel = mock(Novel.class);
+        when(novel.getTitle()).thenReturn("Stored novel");
+        Set<String> synonyms = Collections.singleton("saved-synonym");
+        Set<String> blocklist = Collections.singleton("saved-block");
+
+        try (MockedStatic<NovelDatabaseHelper> databases =
+                     mockStatic(NovelDatabaseHelper.class);
+             MockedStatic<SaverLoaderUtils> preferenceFiles =
+                     mockStatic(SaverLoaderUtils.class);
+             MockedStatic<Uri> uriParser = mockStatic(Uri.class)) {
+            databases.when(() -> NovelDatabaseHelper.getInstance(appContext))
+                    .thenReturn(database);
+            when(database.getNovelByUrl("next")).thenReturn(novel);
+            preferenceFiles.when(() -> SaverLoaderUtils.loadSetFromLocal(
+                    "freeWebNovelSynonyms", appContext)).thenReturn(synonyms);
+            preferenceFiles.when(() -> SaverLoaderUtils.loadSetFromLocal(
+                    "blockedStrings", appContext)).thenReturn(blocklist);
+            Uri parsedUri = mock(Uri.class);
+            uriParser.when(() -> Uri.parse(confirmed.file.toURI().toString()))
+                    .thenReturn(parsedUri);
+
+            completeChapter(fixture.service, true);
+            verify(owner, never()).prefetch(eq("next"), eq("following"),
+                    eq("Stored novel"), eq(synonyms), eq(blocklist), any());
+
+            Player.Listener listener = fixture.service.createPlayerListener();
+            listener.onIsPlayingChanged(true);
+            verify(owner).prefetch(eq("next"), eq("following"), eq("Stored novel"),
+                    eq(synonyms), eq(blocklist), any());
+
+            AudioCacheManager.CacheSnapshot nextSnapshot = fixture.storeAudio("following-key");
+            NextChapterCandidate prefetched = candidate(
+                    "next", "following", "following-key", nextSnapshot);
+            ArgumentCaptor<Consumer> callback = ArgumentCaptor.forClass(Consumer.class);
+            verify(owner).prefetch(eq("next"), eq("following"), eq("Stored novel"),
+                    eq(synonyms), eq(blocklist), callback.capture());
+            callback.getValue().accept(prefetched);
+            assertSame(prefetched, getField(fixture.service, "nextChapterCandidate"));
+            assertTrue(fixture.cacheManager.isCurrent(prefetched.cacheSnapshot));
+
+            fixture.service.clearNextChapterCandidate();
+            assertNull(getField(fixture.service, "nextChapterCandidate"));
+            callback.getValue().accept(prefetched);
+            verify(fixture.service, times(1)).setNextChapterCandidate(prefetched);
+
+            fixture.service.stop();
+            callback.getValue().accept(prefetched);
+            verify(fixture.service, times(1)).setNextChapterCandidate(prefetched);
+            verify(owner).shutdown();
+        }
+
+        ServiceFixture noNextFixture = newServiceFixture();
+        noNextFixture.storeAudio("current-key");
+        noNextFixture.cacheManager.markLoaded("current-key");
+        AudioCacheManager.CacheSnapshot noNextSnapshot = noNextFixture.storeAudio("no-next-key");
+        setCurrentChapter(noNextFixture.service, "source", "current-key");
+        NextChapterCandidate noDirectLink = new NextChapterCandidate(
+                "source", "next", "no-next-key", noNextSnapshot,
+                "Parsed chapter", "Chapter", null, null, "Novel title", "Chapter");
+        assertTrue(noNextFixture.service.setNextChapterCandidate(noDirectLink));
+        try (MockedStatic<Uri> uriParser = mockStatic(Uri.class)) {
+            uriParser.when(() -> Uri.parse(noNextSnapshot.file.toURI().toString()))
+                    .thenReturn(mock(Uri.class));
+            completeChapter(noNextFixture.service, true);
+            noNextFixture.service.createPlayerListener().onIsPlayingChanged(true);
+        }
+        assertNull(getField(noNextFixture.service, "servicePrefetcher"));
+    }
+
+    @Test
+    public void servicePrefetchCancellationFollowsSeekSleepAndExplicitContextChange()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        ChapterPrefetcher owner = mock(ChapterPrefetcher.class);
+        setField(fixture.service, "servicePrefetcher", owner);
+        setCurrentChapter(fixture.service, "current", "current-key");
+        when(fixture.player.getPlaybackState()).thenReturn(Player.STATE_READY);
+        when(fixture.player.getCurrentMediaItem()).thenReturn(mock(MediaItem.class));
+        when(fixture.player.getDuration()).thenReturn(90_000L);
+        when(fixture.player.getCurrentPosition()).thenReturn(1_000L);
+        long initialGeneration = (long) getField(fixture.service, "servicePrefetchGeneration");
+
+        fixture.service.skipForwardThirtySeconds();
+        assertEquals(initialGeneration + 1,
+                getField(fixture.service, "servicePrefetchGeneration"));
+
+        InOrder seekOrder = inOrder(owner, fixture.player);
+        seekOrder.verify(owner).cancelPrefetch();
+        seekOrder.verify(fixture.player).seekTo(31_000L);
+
+        reset(owner);
+        fixture.service.createPlayerListener().onIsPlayingChanged(false);
+        assertEquals(TtsPlaybackState.PAUSED, fixture.service.getPlaybackState());
+        verify(owner, never()).cancelPrefetch();
+        verify(owner, never()).shutdown();
+
+        fixture.service.setSleepTimer(30_000L);
+        assertEquals(initialGeneration + 2,
+                getField(fixture.service, "servicePrefetchGeneration"));
+        fixture.service.setSleepTimerEndOfChapter();
+        assertEquals(initialGeneration + 3,
+                getField(fixture.service, "servicePrefetchGeneration"));
+        fixture.service.clearNextChapterCandidate();
+        assertEquals(initialGeneration + 4,
+                getField(fixture.service, "servicePrefetchGeneration"));
+        verify(owner, times(3)).cancelPrefetch();
+        verify(owner, never()).shutdown();
+        assertSame(owner, getField(fixture.service, "servicePrefetcher"));
+
+        when(fixture.player.getDuration()).thenReturn(20_000L);
+        fixture.service.skipForwardThirtySeconds();
+        assertEquals(TtsPlaybackState.STOPPED, fixture.service.getPlaybackState());
+        assertEquals(initialGeneration + 5,
+                getField(fixture.service, "servicePrefetchGeneration"));
+        verify(owner).shutdown();
+        assertNull(getField(fixture.service, "servicePrefetcher"));
+    }
+
+    @Test
+    public void serviceReleasesPrefetchOwnerAndQueueLeaseForEveryTerminalPath()
+            throws Exception {
+        ServiceFixture stopped = newServiceFixture();
+        ChapterPrefetcher stoppedOwner = mock(ChapterPrefetcher.class);
+        TtsJobClient.OfflineQueueLease stoppedLease = mock(TtsJobClient.OfflineQueueLease.class);
+        installOwnerAndLease(stopped, stoppedOwner, stoppedLease);
+        stopped.service.stop();
+        verify(stoppedOwner).shutdown();
+        verify(stoppedLease).release();
+        stopped.service.stop();
+        verify(stoppedOwner, times(1)).shutdown();
+        verify(stoppedLease, times(1)).release();
+
+        ServiceFixture timed = newServiceFixture();
+        ChapterPrefetcher timedOwner = mock(ChapterPrefetcher.class);
+        TtsJobClient.OfflineQueueLease timedLease = mock(TtsJobClient.OfflineQueueLease.class);
+        installOwnerAndLease(timed, timedOwner, timedLease);
+        invokeNoArgMethod(timed.service, "executeTimedSleep");
+        verify(timedOwner).shutdown();
+        verify(timedLease).release();
+
+        ServiceFixture replaced = newServiceFixture();
+        ChapterPrefetcher replacedOwner = mock(ChapterPrefetcher.class);
+        TtsJobClient.OfflineQueueLease replacedLease =
+                mock(TtsJobClient.OfflineQueueLease.class);
+        installOwnerAndLease(replaced, replacedOwner, replacedLease);
+        setCurrentChapter(replaced.service, "current", "loaded-key");
+        assertTrue(replaced.service.releaseLoadedAudioForReplacement("loaded-key"));
+        verify(replacedOwner).shutdown();
+        verify(replacedLease).release();
+
+        ServiceFixture errored = newServiceFixture();
+        ChapterPrefetcher erroredOwner = mock(ChapterPrefetcher.class);
+        TtsJobClient.OfflineQueueLease erroredLease =
+                mock(TtsJobClient.OfflineQueueLease.class);
+        installOwnerAndLease(errored, erroredOwner, erroredLease);
+        errored.service.createPlayerListener().onPlayerError(mock(PlaybackException.class));
+        verify(erroredOwner).shutdown();
+        verify(erroredLease).release();
+
+        ServiceFixture destroyed = newServiceFixture();
+        ChapterPrefetcher destroyedOwner = mock(ChapterPrefetcher.class);
+        TtsJobClient.OfflineQueueLease destroyedLease =
+                mock(TtsJobClient.OfflineQueueLease.class);
+        installOwnerAndLease(destroyed, destroyedOwner, destroyedLease);
+        destroyed.service.onDestroy();
+        verify(destroyedOwner).shutdown();
+        verify(destroyedLease).release();
+    }
+
     private ServiceFixture newServiceFixture() throws Exception {
         File cacheDir = tempFolder.newFolder("cache");
         File metaFile = new File(tempFolder.getRoot(), "cache-meta.json");
@@ -337,6 +558,18 @@ public class ChapterAutoAdvancePolicyTest {
             throws Exception {
         setField(service, "currentChapterUrl", url);
         setField(service, "currentCacheKey", cacheKey);
+    }
+
+    private void installOwnerAndLease(ServiceFixture fixture, ChapterPrefetcher owner,
+                                      TtsJobClient.OfflineQueueLease lease) throws Exception {
+        setField(fixture.service, "servicePrefetcher", owner);
+        setField(fixture.service, "serviceOfflineQueueLease", lease);
+    }
+
+    private void invokeNoArgMethod(TtsPlaybackService service, String name) throws Exception {
+        Method method = TtsPlaybackService.class.getDeclaredMethod(name);
+        method.setAccessible(true);
+        method.invoke(service);
     }
 
     private void completeChapter(TtsPlaybackService service, boolean naturalEnd) throws Exception {

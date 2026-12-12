@@ -464,6 +464,7 @@ public class ChapterPrefetcherTest {
 
         assertEquals(7, server.getRequestCount());
         assertFalse(legacyQueueFile.exists());
+        assertNoSynthesisSubmission();
     }
 
     @Test
@@ -625,6 +626,15 @@ public class ChapterPrefetcherTest {
     private void assertNoJobSubmission() throws Exception {
         assertFalse(legacyQueueFile.exists());
         assertEquals(2, server.getRequestCount());
+    }
+
+    private void assertNoSynthesisSubmission() throws Exception {
+        int requestCount = server.getRequestCount();
+        for (int index = 0; index < requestCount; index++) {
+            RecordedRequest request = server.takeRequest(1, TimeUnit.SECONDS);
+            assertNotNull(request);
+            assertFalse(request.getPath().contains("/api/tts/jobs"));
+        }
     }
 
     private void resetClientStatics() throws Exception {

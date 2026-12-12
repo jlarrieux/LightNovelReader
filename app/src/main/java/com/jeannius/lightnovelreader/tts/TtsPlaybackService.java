@@ -36,13 +36,17 @@ import androidx.media3.session.MediaStyleNotificationHelper;
 import androidx.media3.session.SessionCommand;
 import androidx.media3.session.SessionResult;
 
+import com.jeannius.lightnovelreader.SaverLoaderUtils;
 import com.jeannius.lightnovelreader.R;
+import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
+import com.jeannius.lightnovelreader.model.Novel;
 import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.io.File;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public class TtsPlaybackService extends Service {
@@ -97,6 +101,9 @@ public class TtsPlaybackService extends Service {
     private NextChapterCandidate nextChapterCandidate;
     private NextChapterCandidate pendingReadingPositionCandidate;
     private AudioCacheManager audioCacheManager;
+    private ChapterPrefetcher servicePrefetcher;
+    private TtsJobClient.OfflineQueueLease serviceOfflineQueueLease;
+    private long servicePrefetchGeneration;
     private ReadingPositionRepository readingPositionRepository;
     private String novelTitle = "Light Novel Reader";
     private String chapterLabel = "Playing";
@@ -209,6 +216,7 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(progressUpdateRunnable);
         handler.removeCallbacks(timedSleepRunnable);
         pendingReadingPositionCandidate = null;
+        shutdownServicePrefetcher();
         clearCurrentMediaItem();
         if (notificationControllerFuture != null) {
             MediaController.releaseFuture(notificationControllerFuture);
@@ -293,7 +301,6 @@ public class TtsPlaybackService extends Service {
                     break;
                 case ACTION_NOTIFICATION_DISMISSED:
                     if (playbackState == TtsPlaybackState.PAUSED) {
-                        player.stop();
                         transitionToStopped();
                     }
                     break;
@@ -392,6 +399,7 @@ public class TtsPlaybackService extends Service {
                 PlaybackServiceLifecycle.consumePreparation(current, requestId);
         if (playing == null) return false;
 
+        cancelServicePrefetch();
         if (nextChapterCandidate != null
                 && !nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)) {
             nextChapterCandidate = null;
@@ -441,7 +449,6 @@ public class TtsPlaybackService extends Service {
     public void stop() {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
-        clearCurrentMediaItem();
         transitionToStopped();
     }
 
@@ -451,6 +458,8 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(progressUpdateRunnable);
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
+        shutdownServicePrefetcher();
+        nextChapterCandidate = null;
         clearCurrentMediaItem();
         currentChapterUrl = null;
         currentCacheKey = null;
@@ -499,16 +508,23 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
         if (durationMs > 0) {
+            cancelServicePrefetch();
             handler.postDelayed(timedSleepRunnable, durationMs);
         }
     }
 
     public void setSleepTimerEndOfChapter() {
         handler.removeCallbacks(timedSleepRunnable);
+        cancelServicePrefetch();
         isSleepTimerEndOfChapter = true;
     }
 
     public void setAudioCacheManager(AudioCacheManager manager) {
+        if (audioCacheManager != null && audioCacheManager != manager) {
+            shutdownServicePrefetcher();
+            nextChapterCandidate = null;
+            pendingReadingPositionCandidate = null;
+        }
         this.audioCacheManager = manager;
     }
 
@@ -517,11 +533,16 @@ public class TtsPlaybackService extends Service {
                 || !audioCacheManager.isCurrent(candidate.cacheSnapshot)) {
             return false;
         }
+        if (playbackState != TtsPlaybackState.STOPPED && currentChapterUrl != null
+                && !currentChapterUrl.equals(candidate.sourceChapterUrl)) {
+            return false;
+        }
         nextChapterCandidate = candidate;
         return true;
     }
 
     public void clearNextChapterCandidate() {
+        cancelServicePrefetch();
         nextChapterCandidate = null;
         pendingReadingPositionCandidate = null;
     }
@@ -590,6 +611,7 @@ public class TtsPlaybackService extends Service {
     private void transitionToStopped(boolean preserveCurrentNextChapterCandidate) {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
+        shutdownServicePrefetcher();
         clearCurrentMediaItem();
         playbackState = TtsPlaybackState.STOPPED;
         currentChapterUrl = null;
@@ -697,7 +719,6 @@ public class TtsPlaybackService extends Service {
             advanceToCandidate(candidate);
             return;
         }
-        player.stop();
         transitionToStopped(true);
     }
 
@@ -721,6 +742,7 @@ public class TtsPlaybackService extends Service {
             return;
         }
 
+        cancelServicePrefetch();
         try {
             clearPlayerMediaItems();
             if (oldCacheKey != null && !oldCacheKey.equals(nextKey)) {
@@ -761,6 +783,115 @@ public class TtsPlaybackService extends Service {
                 candidate.previousNeighborUrl, candidate.nextNeighborUrl, null);
     }
 
+    private void startServicePrefetchAfterAdvance(NextChapterCandidate playingCandidate) {
+        if (playingCandidate == null || playbackState != TtsPlaybackState.PLAYING
+                || currentChapterUrl == null
+                || !currentChapterUrl.equals(playingCandidate.chapterUrl)) {
+            return;
+        }
+
+        String nextLink = playingCandidate.nextNeighborUrl;
+        if (isBlank(nextLink)) {
+            shutdownServicePrefetcher();
+            return;
+        }
+
+        try {
+            android.content.Context appContext = getApplicationContext();
+            if (appContext == null) return;
+            String notificationTitle = resolveNotificationTitle(
+                    appContext, playingCandidate.chapterUrl);
+            Set<String> synonyms = SaverLoaderUtils.loadSetFromLocal(
+                    "freeWebNovelSynonyms", appContext);
+            Set<String> blocklist = SaverLoaderUtils.loadSetFromLocal(
+                    "blockedStrings", appContext);
+            ChapterPrefetcher owner = ensureServicePrefetcher(appContext);
+            cancelServicePrefetch();
+            long generation = servicePrefetchGeneration;
+            owner.prefetch(currentChapterUrl, nextLink, notificationTitle, synonyms, blocklist,
+                    candidate -> handler.post(() -> {
+                        if (servicePrefetcher != owner
+                                || servicePrefetchGeneration != generation
+                                || playbackState == TtsPlaybackState.STOPPED
+                                || currentChapterUrl == null
+                                || !currentChapterUrl.equals(candidate.sourceChapterUrl)) {
+                            return;
+                        }
+                        setNextChapterCandidate(candidate);
+                    }));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to prefetch the next chapter: "
+                    + error.getClass().getSimpleName());
+        }
+    }
+
+    private ChapterPrefetcher ensureServicePrefetcher(android.content.Context appContext) {
+        if (servicePrefetcher != null) return servicePrefetcher;
+
+        TtsJobClient client = TtsJobClient.getInstance(appContext);
+        TtsJobClient.OfflineQueueLease lease = client.acquireOfflineQueueLease(appContext);
+        try {
+            if (audioCacheManager == null) {
+                audioCacheManager = client.getAudioCacheManager();
+            }
+            ChapterPrefetcher owner = new ChapterPrefetcher(
+                    appContext, client, audioCacheManager);
+            serviceOfflineQueueLease = lease;
+            servicePrefetcher = owner;
+            return owner;
+        } catch (RuntimeException error) {
+            lease.release();
+            throw error;
+        }
+    }
+
+    private String resolveNotificationTitle(android.content.Context appContext,
+                                            String chapterUrl) {
+        try {
+            Novel novel = NovelDatabaseHelper.getInstance(appContext).getNovelByUrl(chapterUrl);
+            if (novel != null && !isBlank(novel.getTitle())) return novel.getTitle();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to read the playing novel title: "
+                    + error.getClass().getSimpleName());
+        }
+        return "Light Novel Reader";
+    }
+
+    private void cancelServicePrefetch() {
+        servicePrefetchGeneration++;
+        if (servicePrefetcher != null) {
+            servicePrefetcher.cancelPrefetch();
+        }
+    }
+
+    private void shutdownServicePrefetcher() {
+        servicePrefetchGeneration++;
+        ChapterPrefetcher owner = servicePrefetcher;
+        servicePrefetcher = null;
+        TtsJobClient.OfflineQueueLease lease = serviceOfflineQueueLease;
+        serviceOfflineQueueLease = null;
+        if (owner != null) {
+            try {
+                owner.shutdown();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to stop service chapter prefetcher: "
+                        + error.getClass().getSimpleName());
+            }
+        }
+        if (lease != null) {
+            try {
+                lease.release();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to release service offline-queue lease: "
+                        + error.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
     private void skipWithinCurrentChapter(boolean skipForward) {
         if (playbackState == TtsPlaybackState.STOPPED || player == null
                 || player.getPlaybackState() == Player.STATE_ENDED
@@ -776,6 +907,7 @@ public class TtsPlaybackService extends Service {
         if (targetPositionMs == durationMs) {
             handleChapterCompletion(false);
         } else {
+            cancelServicePrefetch();
             player.seekTo(targetPositionMs);
         }
     }
@@ -806,9 +938,6 @@ public class TtsPlaybackService extends Service {
     }
 
     private void executeTimedSleep() {
-        if (player != null) {
-            player.stop();
-        }
         transitionToStopped();
     }
 
@@ -972,6 +1101,7 @@ public class TtsPlaybackService extends Service {
                         } catch (RuntimeException error) {
                             Log.w(TAG, "Unable to save auto-advanced reading position", error);
                         }
+                        startServicePrefetchAfterAdvance(candidate);
                     }
                 }
                 handler.removeCallbacks(progressUpdateRunnable);

@@ -70,6 +70,8 @@ public class TtsJobClient {
     private final File pendingCancelsFile;
     private final TtsOfflineQueue offlineQueue;
     private final AudioCacheManager audioCacheManager;
+    private int offlineQueueLeaseCount;
+    private OfflineQueueLease legacyOfflineQueueLease;
     private final LongSupplier monotonicClock;
     private final DeadlineScheduler deadlineScheduler;
     private final CopyOnWriteArrayList<CompletableFuture<?>> activeFutures = new CopyOnWriteArrayList<>();
@@ -146,11 +148,57 @@ public class TtsJobClient {
     }
 
     public void startOfflineQueue(Context context) {
-        offlineQueue.start(context);
+        synchronized (this) {
+            if (legacyOfflineQueueLease == null) {
+                legacyOfflineQueueLease = acquireOfflineQueueLease(context);
+            }
+        }
     }
 
     public void shutdownOfflineQueue() {
-        offlineQueue.shutdown();
+        synchronized (this) {
+            if (legacyOfflineQueueLease != null) {
+                OfflineQueueLease lease = legacyOfflineQueueLease;
+                legacyOfflineQueueLease = null;
+                lease.release();
+            } else if (offlineQueueLeaseCount == 0) {
+                offlineQueue.shutdown();
+            }
+        }
+    }
+
+    /** Holds the shared connectivity and offline-job queue for one active owner. */
+    public synchronized OfflineQueueLease acquireOfflineQueueLease(Context context) {
+        if (offlineQueueLeaseCount == 0) {
+            offlineQueue.start(context);
+        }
+        offlineQueueLeaseCount++;
+        return new OfflineQueueLease();
+    }
+
+    private synchronized void releaseOfflineQueueLease(OfflineQueueLease lease) {
+        if (lease.released) return;
+        lease.released = true;
+        offlineQueueLeaseCount--;
+        if (offlineQueueLeaseCount == 0) {
+            offlineQueue.shutdown();
+        }
+    }
+
+    public class OfflineQueueLease implements AutoCloseable {
+        private boolean released;
+
+        private OfflineQueueLease() {
+        }
+
+        public void release() {
+            releaseOfflineQueueLease(this);
+        }
+
+        @Override
+        public void close() {
+            release();
+        }
     }
 
     public TtsOfflineQueue getOfflineQueue() {
