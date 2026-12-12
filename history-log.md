@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_023: auto-play keeps going chapter after chapter (service-owned prefetch)
 - 2026-12-12 increment plan (task 6b1bcfaddff15c102fb6900a)
 - 2026-12-12 chg_lightnovelreader_022: stale auto-advance spec scenario reworded
 - 2026-12-12 chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated
@@ -25,6 +26,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_023: auto-play keeps going chapter after chapter
+
+Commits `d0e6c4a` to `405cb7e`; Akasha `6b1d6bf55533424b9ee90381` (S1 of the playlist split of `6b1bd00fdff15c102fb6900c`). Full Talaria with a director (88-B method: director stopped per phase, run for one verdict), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The playback service had no prefetcher, so auto-play ended one chapter past the last chapter the reader loaded. The service now owns a one-ahead prefetcher that starts when an auto-advanced chapter actually plays, follows only the direct next link, uses the existing fetch and pre-rendered-audio lookup, and is released on every stop path. Reader and service share the offline queue through first-owner and last-owner leases, and reader teardown no longer cancels every client future. Two review withholds: a wrong correction record (Design) and end-of-chapter sleep leaving an accepted candidate (Implementation); one director withhold on missing stop-path tests (Task).
+
+Proof: server2 run `e9b52e01-41e5-4d2a-9510-7c6313d3d5ac` on `405cb7e`: 306 of 306, none excluded. An earlier run on `2e7a642` failed 2 tests (duplicate temp folder name in a test helper), fixed in `405cb7e`. Device behaviour is unverified; phone checks are in T007 and the checklist `reports/t007-phone-checklist-2026-12-12.html`.
 
 ## 2026-12-12 increment plan (task 6b1bcfaddff15c102fb6900a)
 

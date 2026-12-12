@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-12 (increment plan recorded in Akasha; no code change)
-**Anchor:** main @ 83926a4
+**Last updated:** 2026-12-12 (chg_lightnovelreader_023: the service keeps auto-play going chapter after chapter)
+**Anchor:** main @ 405cb7e
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-12: 300 of 300, none excluded, commit 8330b19, run `092ccdb5-6406-466a-a270-9064f4c28ea1`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-12: 306 of 306, none excluded, commit 405cb7e, run `e9b52e01-41e5-4d2a-9510-7c6313d3d5ac`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Auto-play keeps going (`chg_lightnovelreader_023`, Full Talaria, 405cb7e, Akasha `6b1d6bf55533424b9ee90381`, archived as
+`openspec/changes/archive/2026-12-12-service-owned-autoplay-prefetch/`): after an auto-advance actually starts playing, the playback service prefetches the one chapter after it (its own prefetcher, independent of the reader), so auto-play can continue chapter after chapter with the screen off while each next chapter is ready, and stops at the first one that is not. No new server call kind; the Wi-Fi-only setting still applies; the owner and its offline-queue lease are released on every stop path. The reader keeps its own prefetch for the chapter it shows. Unit-tested on server2 (306 of 306); not tried on a device. Before it:
 
 Increment plan (Akasha `6b1bcfaddff15c102fb6900a`, option A ruled by the Reading and media Strategist): four planned increments after MVP, none started: Logging and observability `6b1d6b9f5533424b9ee9037d`, Backups and recovery `6b1d6ba15533424b9ee9037e`, Security `6b1d6ba45533424b9ee9037f`, Deployment `6b1d6ba75533424b9ee90380` (waits on the Janus builder `6b1ba894b8214b1d887422b6`). Alerting has none: gated until MVP. Before it:
 
@@ -124,6 +127,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
 | --- | --- | --- |
 | 1 | Recheck the 0:00 display after re-creating the reader `6b1ce18ea46ab8e979b1cba6` | blocked by `6b1ba894b8214b1d887422b6` |
 | 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
+| 3 | Replay copy A: copy row, library label, create, start over, delete, with the server-bootstrap exclusion `6b1d7708ebaf4ed0511870f5` | unblocked; next |
+| 4 | Replay copies B, C, D `6b1d770cebaf4ed0511870f6`, `6b1d770febaf4ed0511870f7`, `6b1d7713ebaf4ed0511870f8` | after A |
+| 5 | Queue of the next N chapters with a progress line (S2) `6b1d6bf85533424b9ee90382` | after the replay copy slices |
 
 ## Findings and risks
 
@@ -136,7 +142,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
 3. The leave-the-reader fix is unit-tested only. Leaving before the service accepts the play is covered by the new tests, but real Android behaviour (service kept after the last unbind, background-start refusal, the notification) waits for a device build (`6b125be45eedd0536cf955e0`, `6b1224e782579c0b8b0226c9`).
 4. Android Auto and car on-screen next/previous stay unavailable by design (Strategist S17, reversible with "add car skip buttons").
-5. The saved position follows auto-play and a recreated reader now opens on it, but a reader that stays visible still shows its loaded chapter. Unit-tested only; device behaviour, including the one extra fetch after a rotate, is unverified (`6b1224e782579c0b8b0226c9`).
+5. Auto-play now chains chapter after chapter through the service, the saved position follows it and a recreated reader opens on it (all unit-tested only, not tried on a device; the first chain after the reader closes while its own lookup is unfinished still ends at that chapter), but a reader that stays visible still shows its loaded chapter. Unit-tested only; device behaviour, including the one extra fetch after a rotate, is unverified (`6b1224e782579c0b8b0226c9`).
 6. A reader re-created while paused showed `0:00 / --:--` once; not rechecked
    (`6b1ce18ea46ab8e979b1cba6`).
 7. Before c957ac8 the reading-list bootstrap could send display text as a position; whether the server
