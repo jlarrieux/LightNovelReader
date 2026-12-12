@@ -31,3 +31,12 @@ Replaces the Header, Security and Open work rows above.
 | Open checks | Auto-play on emulator; tab switch ends playback; next/previous do nothing. | `~/.talaria/overlord-runs/lnr-emulator-20261211/manifest.md`. |
 | Open checks | Position does not follow auto-play. | `openspec/specs/exoplayer-playback/spec.md`, requirement "Handoff lifetime and reader-position boundary". |
 | Open checks | Tests not fully green. | `status.md`, At a glance, Tests. |
+
+## Update 2026-12-11, chg_lightnovelreader_017
+
+Replaces the Header row and the headphone line in Open checks.
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `c38b3a3`. | `git log`: last implementation commit of chg_lightnovelreader_017. |
+| Open checks | Next/previous keys skip 30 s, unit-tested only; car on-screen controls unavailable by design. | `openspec/specs/exoplayer-playback/spec.md`, requirement "MediaSession fixed-skip controls and media-button events"; server2 run `7adf7f4b-a7c8-4272-bdb7-33ccdc7894d6`. |

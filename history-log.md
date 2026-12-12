@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_017: headphone next/previous keys skip 30 seconds
 - 2026-12-11 chg_lightnovelreader_016: the next cached chapter plays when one ends
 - 2026-12-11 chg_lightnovelreader_015: the repo has a status.html page
 - 2026-12-11 chg_lightnovelreader_014: the audio cache folder is recreated after Android removes it
@@ -18,6 +19,16 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_017: headphone next/previous keys skip 30 seconds
+
+Commits `c38b3a3` and earlier on this change; Akasha `6b1c1ebe906e3b6f7bd6a324`. Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Assigned by the Reading and media Strategist (Jean: "30s forward, 30s back is much more important"). Media NEXT and PREVIOUS key events now skip 30 s forward and back through the existing bounded skip path; key-up and repeats are consumed. The Overlord ruled that on-screen car next/previous controls stay out of scope (Strategist S17). The Overlord held the merge on its own green server2 run on the exact approved head (Strategist rule). Closeout was by hand with the watchdogs stopped (`6aec987f`). Not tried on a headset, car or phone.
+
+Proof of green tests: unit suite 281 of 281 at `c38b3a3` (run `7adf7f4b-a7c8-4272-bdb7-33ccdc7894d6`); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Evidence: `openspec/changes/archive/2026-12-12-skip-keys-next-previous-30s/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_016: auto-play of the next cached chapter merged; emulator check recorded)
 
 ## 2026-12-11 chg_lightnovelreader_016: the next cached chapter plays when one ends
 

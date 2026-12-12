@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_016: auto-play of the next cached chapter merged; emulator check recorded)
-**Anchor:** main @ f380a17
+**Last updated:** 2026-12-11 (chg_lightnovelreader_017: headphone next/previous keys skip 30 s)
+**Anchor:** main @ c38b3a3
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -12,10 +12,10 @@
 | Question | State |
 | --- | --- |
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
-| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and fast-forward/rewind keys; headphone next/previous do nothing. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Switching to another app tab ends playback. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
+| Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Switching to another app tab ends playback. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 277 of 277, none excluded, commit 2868e33, run `6c672bdb-e13e-4416-88ec-1bc6b3fede0b`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 281 of 281, none excluded, commit c38b3a3, run `7adf7f4b-a7c8-4272-bdb7-33ccdc7894d6`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Headphone next/previous (`chg_lightnovelreader_017`, c38b3a3, Akasha `6b1c1ebe906e3b6f7bd6a324`, archived as
+`openspec/changes/archive/2026-12-12-skip-keys-next-previous-30s/`): media NEXT and PREVIOUS key events skip 30 s forward and back within the chapter. Unit-tested on server2; not tried on a headset, a car or the Pixel. Before it:
 
 Auto-play (`chg_lightnovelreader_016`, f380a17, Akasha `6b1bd00ddff15c102fb6900b`, archived as
 `openspec/changes/archive/2026-12-11-autoplay-next-cached-chapter/`): the next cached chapter plays when one ends.
@@ -104,11 +107,10 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Headphone next/previous skip 30 s `6b1c1ebe906e3b6f7bd6a324` | unblocked |
-| 2 | Leaving the reader ends playback `6b125be45eedd0536cf955e0` | unblocked |
-| 3 | Saved position follows auto-play `6b1c1ec2906e3b6f7bd6a325` | unblocked |
-| 4 | Document backup and network settings `6b1bce8edff15c102fb69006` | unblocked, low |
-| 5 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
+| 1 | Leaving the reader ends playback `6b125be45eedd0536cf955e0` | unblocked |
+| 2 | Saved position follows auto-play `6b1c1ec2906e3b6f7bd6a325` | unblocked |
+| 3 | Document backup and network settings `6b1bce8edff15c102fb69006` | unblocked, low |
+| 4 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
 
 ## Findings and risks
 
@@ -121,7 +123,7 @@ foundation; playback speed picker; reading-list bootstrap sync.
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
 3. Switching from the reader to another app tab ends playback, and auto-play with it
    (reproduced on an emulator 2026-12-11, `6b125be45eedd0536cf955e0`).
-4. Headphone and car next/previous buttons do nothing (`6b1c1ebe906e3b6f7bd6a324`).
+4. Android Auto and car on-screen next/previous stay unavailable by design (Strategist S17, reversible with "add car skip buttons").
 5. After auto-play the saved and synced position stays on the opened chapter
    (`6b1c1ec2906e3b6f7bd6a325`).
 6. A reader re-created while paused showed `0:00 / --:--` once; not rechecked
