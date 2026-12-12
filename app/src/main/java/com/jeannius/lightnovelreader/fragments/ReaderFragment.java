@@ -1,7 +1,6 @@
 package com.jeannius.lightnovelreader.fragments;
 
 import static com.jeannius.lightnovelreader.SaverLoaderUtils.loadFromLocal;
-import static com.jeannius.lightnovelreader.SaverLoaderUtils.loadNovelMapFromLocal;
 import static com.jeannius.lightnovelreader.SaverLoaderUtils.loadSetFromLocal;
 import static com.jeannius.lightnovelreader.SaverLoaderUtils.saveLocally;
 
@@ -60,19 +59,16 @@ import com.jeannius.lightnovelreader.tts.TtsPlaybackService;
 import com.jeannius.lightnovelreader.tts.TtsPlaybackState;
 import com.jeannius.lightnovelreader.tts.PlaybackStateListener;
 import com.jeannius.lightnovelreader.tts.TtsProviderManager;
-import com.jeannius.lightnovelreader.tts.TtsServerConfig;
-import com.jeannius.lightnovelreader.sync.ReadingPositionSyncClient;
+import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
 
 import androidx.core.app.NotificationManagerCompat;
 import com.jeannius.lightnovelreader.webparser.WebParserResponse;
 
 import java.io.File;
 import java.net.URL;
-import java.util.HashMap;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -90,7 +86,6 @@ public class ReaderFragment extends Fragment {
     private static final String STATE_CURRENT_LINK = "state_current_link";
     private static final String STATE_NEXT_LINK = "state_next_link";
     private static final String STATE_PREVIOUS_LINK = "state_previous_link";
-    private static final String NOVEL_MAP_FILE_NAME = "novelMapFileName";
     private static final String FREE_WEB_NOVEL_SYNONYMS = "freeWebNovelSynonyms";
     private static final String BLOCKED_STRINGS = "blockedStrings";
     
@@ -113,7 +108,6 @@ public class ReaderFragment extends Fragment {
     
     private TextToSpeech t1;
     private TtsUtteranceListener ttsUtteranceListener;
-    private Map<String, String> novelMap = new HashMap<>();
     private Set<String> freeNovelSynonyms = new HashSet<>();
     private Set<String> blockedStringsSet = new HashSet<>();
     
@@ -127,7 +121,7 @@ public class ReaderFragment extends Fragment {
     private ChapterPrefetcher prefetcher;
     private final ReaderChapterHandoff chapterHandoff = new ReaderChapterHandoff();
     private boolean clearServiceCandidateOnBind;
-    private ReadingPositionSyncClient syncClient;
+    private ReadingPositionRepository readingPositionRepository;
 
     private TtsPlaybackService playbackService;
     private boolean serviceBound = false;
@@ -218,6 +212,7 @@ public class ReaderFragment extends Fragment {
         
         databaseHelper = NovelDatabaseHelper.getInstance(getContext());
         cloudBackupManager = CloudBackupManager.getInstance(getContext());
+        readingPositionRepository = ReadingPositionRepository.getInstance(getContext());
         ttsProviderManager = new TtsProviderManager(getContext());
         
         // Initialize drive service if user is signed in
@@ -290,9 +285,6 @@ public class ReaderFragment extends Fragment {
             updateTtsStatusDisplay(initialState);
         }
         ensurePrefetcher();
-        syncClient = new ReadingPositionSyncClient(requireContext(),
-                TtsServerConfig.getInstance(requireContext()).getBaseUrl());
-
         playbackControlBar = view.findViewById(R.id.playback_control_bar);
         playPauseButton = view.findViewById(R.id.playback_play_pause);
         skipBackwardButton = view.findViewById(R.id.playback_skip_backward);
@@ -446,7 +438,6 @@ public class ReaderFragment extends Fragment {
         
         nextLink = loadFromLocal(NEXT_LINK_FILE_NAME, getContext());
         previousLink = loadFromLocal(PREVIOUS_LINK_FILE_NAME, getContext());
-        novelMap = loadNovelMapFromLocal(NOVEL_MAP_FILE_NAME, getContext());
         freeNovelSynonyms = loadSetFromLocal(FREE_WEB_NOVEL_SYNONYMS, getContext());
         blockedStringsSet = loadSetFromLocal(BLOCKED_STRINGS, getContext());
     }
@@ -538,7 +529,6 @@ public class ReaderFragment extends Fragment {
                 loadingLayout.setVisibility(View.GONE);
                 fullTextEditText.setVisibility(View.VISIBLE);
 
-                saveLocally(url, CURRENT_LINK_FILE_NAME, getContext());
                 currentLink = url;
 
                 TtsOfflineQueue.TtsUiState newState =
@@ -549,7 +539,6 @@ public class ReaderFragment extends Fragment {
                 nextLink = webParserResponse.next;
                 if (nextLink != null && !nextLink.toString().isEmpty()) {
                     JeanniusLogger.log("Jeannius next link not empty: " + nextLink);
-                    saveLocally(nextLink.toString(), NEXT_LINK_FILE_NAME, getContext());
                 } else {
                     JeanniusLogger.log("jeannius!!! next link is empty");
                 }
@@ -557,7 +546,6 @@ public class ReaderFragment extends Fragment {
                 previousLink = webParserResponse.prev;
                 if (previousLink != null && !previousLink.toString().isEmpty()) {
                     JeanniusLogger.log("Jeannius previous link not empty: " + previousLink);
-                    saveLocally(previousLink.toString(), PREVIOUS_LINK_FILE_NAME, getContext());
                 } else {
                     JeanniusLogger.log("jeannius!!! previous link is empty");
                 }
@@ -566,9 +554,13 @@ public class ReaderFragment extends Fragment {
                 if (titleAndHost != null && !titleAndHost.isEmpty()) {
                     JeanniusLogger.log("Jeannius title not empty: " + titleAndHost);
                     JeanniusLogger.log("Jeannius saving: " + currentLink);
-                    saveTitleCurrentLink(titleAndHost, currentLink);
                 } else {
                     JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
+                }
+
+                if (readingPositionRepository != null) {
+                    readingPositionRepository.saveReadingPosition(currentLink, titleAndHost,
+                            previousLink, nextLink, getActivity());
                 }
 
                 chapterHandoff.setNextChapter(loadGeneration, url, nextLink);
@@ -577,16 +569,6 @@ public class ReaderFragment extends Fragment {
                     prefetcher.prefetch(url, nextLink, titleAndHost,
                             freeNovelSynonyms, blockedStringsSet,
                             candidate -> offerPrefetchedCandidate(loadGeneration, candidate));
-                }
-
-                if (syncClient != null && currentLink != null && !currentLink.isEmpty()
-                        && titleAndHost != null && !titleAndHost.isEmpty()) {
-                    syncClient.syncPosition(
-                            extractNovelBaseUrl(currentLink),
-                            titleAndHost,
-                            currentLink,
-                            (previousLink != null && !previousLink.isEmpty()) ? previousLink : null,
-                            (nextLink != null && !nextLink.isEmpty()) ? nextLink : null);
                 }
 
                 loadNotesForCurrentNovel(currentLink);
@@ -982,75 +964,7 @@ public class ReaderFragment extends Fragment {
         return com.jeannius.lightnovelreader.sync.NovelUrlExtractor.extractNovelBaseUrl(chapterUrl);
     }
 
-    private void saveTitleCurrentLink(String titleAndHost, String currentLink) {
-        // Save to old format for compatibility
-        novelMap.put(titleAndHost, currentLink);
-        saveLocally(novelMap, NOVEL_MAP_FILE_NAME, getContext());
-        
-        // Save to database using the existing database helper instance
-        Novel novel = databaseHelper.getNovelByTitle(titleAndHost);
-        if (novel == null) {
-            novel = new Novel(titleAndHost, currentLink);
-        }
-        novel.setUrl(currentLink);  // Always update URL to current reading position
-        novel.setLastReadDate(System.currentTimeMillis());
-        
-        // Extract chapter number from title if possible
-        String chapter = extractChapterFromTitle(titleAndHost);
-        if (chapter != null) {
-            novel.setCurrentChapter(chapter);
-        }
-        
-        databaseHelper.insertOrUpdateNovel(novel);
-        currentNovel = novel;
-        
-        // Backup to cloud after chapter change
-        backupToCloudIfSignedIn();
-    }
     
-    
-    private String extractChapterFromTitle(String title) {
-        // Try to extract chapter number from title
-        // Common patterns: "Chapter 123", "Ch. 123", "Chapter 123:", etc.
-        String lowerTitle = title.toLowerCase();
-        int chapterIndex = lowerTitle.indexOf("chapter");
-        if (chapterIndex == -1) {
-            chapterIndex = lowerTitle.indexOf("ch.");
-        }
-        if (chapterIndex == -1) {
-            chapterIndex = lowerTitle.indexOf("ch ");
-        }
-        
-        if (chapterIndex != -1) {
-            // Extract the chapter part
-            String afterChapter = title.substring(chapterIndex);
-            // Find first digit
-            int digitStart = -1;
-            for (int i = 0; i < afterChapter.length(); i++) {
-                if (Character.isDigit(afterChapter.charAt(i))) {
-                    digitStart = i;
-                    break;
-                }
-            }
-            
-            if (digitStart != -1) {
-                // Find end of digits
-                int digitEnd = digitStart;
-                while (digitEnd < afterChapter.length() && 
-                       (Character.isDigit(afterChapter.charAt(digitEnd)) || 
-                        afterChapter.charAt(digitEnd) == '.' ||
-                        afterChapter.charAt(digitEnd) == '-')) {
-                    digitEnd++;
-                }
-                
-                if (digitEnd > digitStart) {
-                    return "Chapter " + afterChapter.substring(digitStart, digitEnd);
-                }
-            }
-        }
-        
-        return null;
-    }
     
     private void toggleNotesSection() {
         if (personalNotesEditText.getVisibility() == View.GONE) {
@@ -1339,11 +1253,6 @@ public class ReaderFragment extends Fragment {
     }
 
 
-    private void backupToCloudIfSignedIn() {
-        if (!isAdded()) return;
-        cloudBackupManager.backupToCloudIfSignedIn(databaseHelper, getActivity());
-    }
-    
     @Override
     public void onResume() {
         super.onResume();

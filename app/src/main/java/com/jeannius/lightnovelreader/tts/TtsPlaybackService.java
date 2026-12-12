@@ -37,6 +37,7 @@ import androidx.media3.session.SessionCommand;
 import androidx.media3.session.SessionResult;
 
 import com.jeannius.lightnovelreader.R;
+import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -94,7 +95,9 @@ public class TtsPlaybackService extends Service {
     private String currentChapterUrl;
     private String currentCacheKey;
     private NextChapterCandidate nextChapterCandidate;
+    private NextChapterCandidate pendingReadingPositionCandidate;
     private AudioCacheManager audioCacheManager;
+    private ReadingPositionRepository readingPositionRepository;
     private String novelTitle = "Light Novel Reader";
     private String chapterLabel = "Playing";
 
@@ -115,6 +118,7 @@ public class TtsPlaybackService extends Service {
         super.onCreate();
         createNotificationChannel();
         loadSpeed();
+        readingPositionRepository = ReadingPositionRepository.getInstance(getApplicationContext());
 
         player = new ExoPlayer.Builder(this)
                 .setSeekBackIncrementMs(ChapterSkipPolicy.SKIP_INTERVAL_MS)
@@ -204,6 +208,7 @@ public class TtsPlaybackService extends Service {
     public void onDestroy() {
         handler.removeCallbacks(progressUpdateRunnable);
         handler.removeCallbacks(timedSleepRunnable);
+        pendingReadingPositionCandidate = null;
         clearCurrentMediaItem();
         if (notificationControllerFuture != null) {
             MediaController.releaseFuture(notificationControllerFuture);
@@ -398,6 +403,7 @@ public class TtsPlaybackService extends Service {
 
         currentChapterUrl = chapterUrl;
         currentCacheKey = cacheKey;
+        pendingReadingPositionCandidate = null;
 
         try {
             audioCacheManager.touchAccess(cacheKey);
@@ -448,6 +454,7 @@ public class TtsPlaybackService extends Service {
         clearCurrentMediaItem();
         currentChapterUrl = null;
         currentCacheKey = null;
+        pendingReadingPositionCandidate = null;
         fireStateChanged(TtsPlaybackState.STOPPED, null);
         if (preparationRequestId != null) {
             try {
@@ -516,6 +523,7 @@ public class TtsPlaybackService extends Service {
 
     public void clearNextChapterCandidate() {
         nextChapterCandidate = null;
+        pendingReadingPositionCandidate = null;
     }
 
     public void setChapterInfo(String novelTitle, String chapterLabel) {
@@ -586,6 +594,7 @@ public class TtsPlaybackService extends Service {
         playbackState = TtsPlaybackState.STOPPED;
         currentChapterUrl = null;
         currentCacheKey = null;
+        pendingReadingPositionCandidate = null;
         if (!preserveCurrentNextChapterCandidate
                 || nextChapterCandidate == null
                 || audioCacheManager == null
@@ -730,9 +739,10 @@ public class TtsPlaybackService extends Service {
             player.setMediaItem(MediaItem.fromUri(snapshot.file.toURI().toString()));
             player.prepare();
             updateNotification();
+            pendingReadingPositionCandidate = candidate;
             player.play();
-            onReadingPositionAdvanced(candidate);
         } catch (RuntimeException error) {
+            pendingReadingPositionCandidate = null;
             nextChapterCandidate = null;
             audioCacheManager.clearLoadedKey(nextKey);
             Log.w(TAG, "Unable to start prefetched chapter", error);
@@ -740,8 +750,15 @@ public class TtsPlaybackService extends Service {
         }
     }
 
-    /** Hook for a future reader-position policy; this change intentionally leaves it empty. */
+    /** Persists a candidate after the service confirms that it actually started playing. */
     protected void onReadingPositionAdvanced(NextChapterCandidate candidate) {
+        ReadingPositionRepository repository = readingPositionRepository;
+        if (repository == null) {
+            repository = ReadingPositionRepository.getInstance(getApplicationContext());
+            readingPositionRepository = repository;
+        }
+        repository.saveReadingPosition(candidate.chapterUrl, candidate.parsedTitleAndHost,
+                candidate.previousNeighborUrl, candidate.nextNeighborUrl, null);
     }
 
     private void skipWithinCurrentChapter(boolean skipForward) {
@@ -946,6 +963,17 @@ public class TtsPlaybackService extends Service {
         public void onIsPlayingChanged(boolean isPlaying) {
             if (isPlaying) {
                 fireStateChanged(TtsPlaybackState.PLAYING, currentChapterUrl);
+                NextChapterCandidate candidate = pendingReadingPositionCandidate;
+                if (candidate != null) {
+                    pendingReadingPositionCandidate = null;
+                    if (candidate.chapterUrl.equals(currentChapterUrl)) {
+                        try {
+                            onReadingPositionAdvanced(candidate);
+                        } catch (RuntimeException error) {
+                            Log.w(TAG, "Unable to save auto-advanced reading position", error);
+                        }
+                    }
+                }
                 handler.removeCallbacks(progressUpdateRunnable);
                 handler.post(progressUpdateRunnable);
                 updateNotification();

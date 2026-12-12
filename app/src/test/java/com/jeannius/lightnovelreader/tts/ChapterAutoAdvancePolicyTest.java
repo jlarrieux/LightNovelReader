@@ -13,6 +13,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +39,18 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
+import com.jeannius.lightnovelreader.sync.ReadingPositionSyncClient;
+
+import okhttp3.OkHttpClient;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 
 public class ChapterAutoAdvancePolicyTest {
 
@@ -159,6 +172,8 @@ public class ChapterAutoAdvancePolicyTest {
             uriParser.verify(() -> Uri.parse(audioUri));
         }
 
+        verify(fixture.service, never()).onReadingPositionAdvanced(any());
+
         assertEquals("next", fixture.service.getCurrentChapterUrl());
         assertEquals("next-key", getField(fixture.service, "currentCacheKey"));
         assertTrue(fixture.cacheManager.isLoaded("next-key"));
@@ -173,7 +188,6 @@ public class ChapterAutoAdvancePolicyTest {
         playerCalls.verify(fixture.player).prepare();
         playerCalls.verify(fixture.player).play();
         assertSame(parsedUri, mediaItem.getValue().localConfiguration.uri);
-        verify(fixture.service).onReadingPositionAdvanced(candidate);
 
         List<TtsPlaybackState> states = new ArrayList<>();
         List<String> progressEvents = new ArrayList<>();
@@ -194,6 +208,9 @@ public class ChapterAutoAdvancePolicyTest {
         Player.Listener listener = fixture.service.createPlayerListener();
         listener.onPlaybackStateChanged(Player.STATE_BUFFERING);
         listener.onIsPlayingChanged(true);
+        verify(fixture.service).onReadingPositionAdvanced(candidate);
+        verify(fixture.positionRepository).saveReadingPosition(
+                "next", "Parsed chapter", "previous", "following", null);
         when(fixture.player.getCurrentPosition()).thenReturn(250L);
         when(fixture.player.getDuration()).thenReturn(1000L);
         fixture.service.dispatchPlaybackProgress();
@@ -204,6 +221,75 @@ public class ChapterAutoAdvancePolicyTest {
         for (TtsPlaybackService.NotificationContent content : notificationUpdates) {
             assertEquals("Novel title", content.title);
             assertEquals("Chapter 2", content.text);
+        }
+    }
+
+    @Test
+    public void serviceCommitsStartedCandidateOnceAndContainsPositionWriteFailure()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        fixture.cacheManager.markLoaded("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "source", "current-key");
+        NextChapterCandidate candidate = candidate("source", "next", "next-key", confirmed);
+        assertTrue(fixture.service.setNextChapterCandidate(candidate));
+        doThrow(new IllegalStateException("local write failed"))
+                .when(fixture.positionRepository).saveReadingPosition(
+                        "next", "Parsed chapter", "previous", "following", null);
+
+        completeChapter(fixture.service, true);
+        verify(fixture.service, never()).onReadingPositionAdvanced(any());
+        verify(fixture.player).play();
+
+        Player.Listener listener = fixture.service.createPlayerListener();
+        listener.onIsPlayingChanged(true);
+
+        assertEquals(TtsPlaybackState.PLAYING, fixture.service.getPlaybackState());
+        verify(fixture.service).onReadingPositionAdvanced(candidate);
+        verify(fixture.positionRepository).saveReadingPosition(
+                "next", "Parsed chapter", "previous", "following", null);
+        listener.onIsPlayingChanged(true);
+        verify(fixture.service, times(1)).onReadingPositionAdvanced(candidate);
+        verify(fixture.positionRepository, times(1)).saveReadingPosition(
+                "next", "Parsed chapter", "previous", "following", null);
+
+        completeChapter(fixture.service, true);
+        assertEquals(TtsPlaybackState.STOPPED, fixture.service.getPlaybackState());
+        verify(fixture.service, times(1)).onReadingPositionAdvanced(candidate);
+
+        MockWebServer server = new MockWebServer();
+        server.enqueue(new MockResponse().setResponseCode(500));
+        server.start();
+        try {
+            java.lang.reflect.Constructor<ReadingPositionSyncClient> constructor =
+                    ReadingPositionSyncClient.class.getDeclaredConstructor(
+                            String.class, String.class, OkHttpClient.class);
+            constructor.setAccessible(true);
+            ReadingPositionSyncClient syncClient = constructor.newInstance(
+                    server.url("").toString().replaceAll("/$", ""), "test-device",
+                    new OkHttpClient.Builder().build());
+            CountDownLatch syncFinished = new CountDownLatch(1);
+            AtomicInteger callbackCount = new AtomicInteger();
+            AtomicReference<Boolean> syncSucceeded = new AtomicReference<>();
+            syncClient.syncPosition("https://example.test/novel", "Novel",
+                    "https://example.test/novel/chapter-2", null, null,
+                    (url, success, httpCode, error) -> {
+                        callbackCount.incrementAndGet();
+                        syncSucceeded.set(success);
+                        syncFinished.countDown();
+                    });
+
+            assertTrue(syncFinished.await(5, TimeUnit.SECONDS));
+            assertFalse(syncSucceeded.get());
+            assertEquals(1, callbackCount.get());
+            RecordedRequest failedRequest = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(failedRequest);
+            assertEquals("POST", failedRequest.getMethod());
+            assertNull(server.takeRequest(200, TimeUnit.MILLISECONDS));
+            assertEquals(1, server.getRequestCount());
+        } finally {
+            server.shutdown();
         }
     }
 
@@ -218,11 +304,13 @@ public class ChapterAutoAdvancePolicyTest {
         setField(service, "handler", mock(Handler.class));
         setField(service, "listeners", new CopyOnWriteArrayList<PlaybackStateListener>());
         setField(service, "playbackState", TtsPlaybackState.PLAYING);
+        ReadingPositionRepository positionRepository = mock(ReadingPositionRepository.class);
+        setField(service, "readingPositionRepository", positionRepository);
         service.setAudioCacheManager(cacheManager);
         doNothing().when(service).updateNotification();
         doNothing().when(service).stopForeground(anyInt());
         doNothing().when(service).stopSelf();
-        return new ServiceFixture(cacheManager, player, service);
+        return new ServiceFixture(cacheManager, player, service, positionRepository);
     }
 
     private AudioCacheManager.CacheSnapshot storeAudio(
@@ -272,12 +360,15 @@ public class ChapterAutoAdvancePolicyTest {
         final AudioCacheManager cacheManager;
         final ExoPlayer player;
         final TtsPlaybackService service;
+        final ReadingPositionRepository positionRepository;
 
         ServiceFixture(AudioCacheManager cacheManager, ExoPlayer player,
-                       TtsPlaybackService service) {
+                       TtsPlaybackService service,
+                       ReadingPositionRepository positionRepository) {
             this.cacheManager = cacheManager;
             this.player = player;
             this.service = service;
+            this.positionRepository = positionRepository;
         }
 
         AudioCacheManager.CacheSnapshot storeAudio(String key) throws Exception {

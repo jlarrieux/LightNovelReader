@@ -446,11 +446,14 @@ public class ChapterPrefetcherTest {
         assertFalse(legacyQueueFile.exists());
 
         String missUrl = server.url("/miss").toString();
+        AtomicReference<NextChapterCandidate> unavailableCandidate = new AtomicReference<>();
         server.enqueue(chapterResponse("Missing chapter audio"));
         server.enqueue(new MockResponse().setResponseCode(404)
                 .setBody("{\"error\":\"audio_file_missing\"}"));
-        prefetcher.prefetch(missUrl, localhostSynonym(), BLOCKLIST);
+        prefetcher.prefetch("current-chapter", missUrl, "Novel title", localhostSynonym(),
+                BLOCKLIST, unavailableCandidate::set);
         awaitPrefetch();
+        assertNull(unavailableCandidate.get());
         assertFalse(legacyQueueFile.exists());
 
         String errorUrl = server.url("/error").toString();
