@@ -156,9 +156,9 @@ When ExoPlayer reports STATE_ENDED, the service SHALL evaluate in this order:
 - **WHEN** service auto-advances but `nextChapterUrl`/`nextCacheKey` are stale (file no longer exists)
 - **THEN** both are cleared to null, warning logged, service transitions to STOPPED
 
-#### Scenario: Service uses pre-computed cache key
-- **WHEN** service checks whether the next chapter is cached for auto-advance
-- **THEN** service uses `nextKey` directly for `AudioCacheManager.has(nextKey)` — key derivation is the fragment's responsibility
+#### Scenario: Service claims the confirmed cache snapshot for auto-advance
+- **WHEN** service auto-advances to an accepted next-chapter candidate
+- **THEN** service calls `AudioCacheManager.markLoadedIfCurrent(snapshot)` to confirm the candidate's cache snapshot is still current, then plays the audio file from that snapshot
 
 ### Requirement: Sleep timer via Handler
 All sleep paths SHALL use `player.stop()` (not `player.pause()`) for a direct PLAYING → STOPPED transition with no intermediate PAUSED state. Timed sleep (15m/30m/45m/60m) uses `Handler.postDelayed()`. End-of-chapter sleep registers a one-shot STATE_ENDED callback. Timer is canceled on explicit stop or new timer selection.
