@@ -576,13 +576,22 @@ public class TtsPlaybackService extends Service {
     // ---- Internal ----
 
     private void transitionToStopped() {
+        transitionToStopped(false);
+    }
+
+    private void transitionToStopped(boolean preserveCurrentNextChapterCandidate) {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
         clearCurrentMediaItem();
         playbackState = TtsPlaybackState.STOPPED;
         currentChapterUrl = null;
         currentCacheKey = null;
-        nextChapterCandidate = null;
+        if (!preserveCurrentNextChapterCandidate
+                || nextChapterCandidate == null
+                || audioCacheManager == null
+                || !audioCacheManager.isCurrent(nextChapterCandidate.cacheSnapshot)) {
+            nextChapterCandidate = null;
+        }
         handler.removeCallbacks(progressUpdateRunnable);
         fireStateChanged(TtsPlaybackState.STOPPED, null);
         applyLifecycleState(PlaybackServiceLifecycle.afterTerminalPlayback(lifecycleState()));
@@ -680,7 +689,7 @@ public class TtsPlaybackService extends Service {
             return;
         }
         player.stop();
-        transitionToStopped();
+        transitionToStopped(true);
     }
 
     private void advanceToCandidate(NextChapterCandidate candidate) {
