@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated
 - 2026-12-12 chg_lightnovelreader_020: Android backup and cleartext decisions documented
 - 2026-12-12 chg_lightnovelreader_019: the saved reading position follows auto-play
 - 2026-12-11 chg_lightnovelreader_018: playback keeps going after you leave the reader
@@ -22,6 +23,16 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated
+
+Commits `fc159c0` and `8330b19`; Akasha `6b1d0247524d0541f51cd60f`. Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Follow-up to chg_lightnovelreader_019, filed at the Reading and media Strategist's direction. The implementer stopped at Design because the app keeps no text for earlier chapters, so showing the saved chapter needs a fetch. Strategist ruling S21 (option A): a recreated reader opens a newer saved chapter of the same novel once through the normal open path, falls back to the restored chapter offline or on failure, never retries, and writes the position once; it reverses if Jean says "store chapter text offline instead". The spec states the exception to the lifecycle-safety rule that restoration makes no network request. Seven policy tests and one source-order test were added (292 to 300).
+
+Proof of green tests: unit suite 300 of 300 at `8330b19` (run `092ccdb5-6406-466a-a270-9064f4c28ea1`); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`). Not tried on a device.
+
+Evidence: `openspec/changes/archive/2026-12-12-reader-opens-on-saved-chapter/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-12 (chg_lightnovelreader_020: Android backup and cleartext decisions documented)
 
 ## 2026-12-12 chg_lightnovelreader_020: Android backup and cleartext decisions documented
 
