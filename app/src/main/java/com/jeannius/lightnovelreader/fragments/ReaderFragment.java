@@ -323,6 +323,7 @@ public class ReaderFragment extends Fragment {
     public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
         super.onViewStateRestored(savedInstanceState);
         if (savedInstanceState != null) {
+            savedPositionReconciliationAttempted = false;
             currentLink = savedInstanceState.getString(STATE_CURRENT_LINK, "");
             nextLink = savedInstanceState.getString(STATE_NEXT_LINK, "");
             previousLink = savedInstanceState.getString(STATE_PREVIOUS_LINK, "");
