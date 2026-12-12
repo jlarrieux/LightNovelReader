@@ -76,3 +76,7 @@ Replaces the Header row and the saved-position line in Open checks.
 | --- | --- | --- |
 | Header | Describes code at base `8330b19`. | `git log`: last implementation commit of chg_lightnovelreader_021. |
 | Open checks | A recreated reader opens on the saved chapter; a visible reader still shows its loaded chapter; unit-tested only. | `openspec/specs/exoplayer-playback/spec.md`, requirement "Handoff lifetime and reader-position boundary"; `openspec/specs/fragment-lifecycle-safety/spec.md`. |
+
+## Update 2026-12-12, chg_lightnovelreader_022
+
+No page claim changes. The status page describes code at `8330b19`; chg_lightnovelreader_022 changed one spec scenario in `openspec/specs/exoplayer-playback/spec.md` and no code.

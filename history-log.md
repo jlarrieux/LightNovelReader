@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_022: stale auto-advance spec scenario reworded
 - 2026-12-12 chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated
 - 2026-12-12 chg_lightnovelreader_020: Android backup and cleartext decisions documented
 - 2026-12-12 chg_lightnovelreader_019: the saved reading position follows auto-play
@@ -23,6 +24,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_022: stale auto-advance spec scenario reworded
+
+Commit `83926a4`; Akasha `6b1ca11937c5047ed71e8241`. Talit (hotfix), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`, assigned by the Reading and media Strategist. The `exoplayer-playback` scenario "Service uses pre-computed cache key" said the service uses `nextKey` for `AudioCacheManager.has(nextKey)`; since chg_lightnovelreader_016 the service claims the confirmed cache snapshot with `markLoadedIfCurrent`. The scenario now says that. The implementer checked source (no `has(nextKey)` call for auto-advance remains) and found no other stale scenario of the same kind.
+
+Proof: `openspec validate --specs --strict` 20/20; reviewer and director LGTM on the same diff. No tests run (spec text only), so the earlier unit proof (300/300 at `8330b19`) is carried forward; the instrumented suite still has no covering run (`6b139597574c6df5ba49d4a4`).
 
 ## 2026-12-12 chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated
 

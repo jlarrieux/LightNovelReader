@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-12 (chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated)
-**Anchor:** main @ 8330b19
+**Last updated:** 2026-12-12 (chg_lightnovelreader_022: stale auto-advance spec scenario reworded)
+**Anchor:** main @ 83926a4
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -26,6 +26,8 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Stale spec scenario reworded (`chg_lightnovelreader_022`, Talit, 83926a4, Akasha `6b1ca11937c5047ed71e8241`): the `exoplayer-playback` scenario "Service uses pre-computed cache key" now reads "Service claims the confirmed cache snapshot for auto-advance", matching the code (`markLoadedIfCurrent`, since chg_lightnovelreader_016). Wording only; no code or behaviour changed, no tests run. Before it:
 
 Recreated reader opens on the saved chapter (`chg_lightnovelreader_021`, 8330b19, Akasha `6b1d0247524d0541f51cd60f`, archived as
 `openspec/changes/archive/2026-12-12-reader-opens-on-saved-chapter/`): when the reader is recreated (for example after a rotate) and the saved position is a newer chapter of the same novel, it opens that chapter once through the normal open path; offline or on failure it keeps the restored chapter, with no retry. This is a narrow, written exception to the rule that restoring the reader makes no network request (Strategist ruling S21, reversible if Jean says "store chapter text offline instead"). A live reader still does not turn pages. Unit-tested on server2 (300 of 300); not tried on a device. Before it:
