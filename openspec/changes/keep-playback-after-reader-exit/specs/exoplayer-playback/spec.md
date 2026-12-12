@@ -48,6 +48,20 @@ The client-side service-start call and service-side foreground promotion SHALL h
 - **THEN** the matching preparation notification and started lifetime are cleared
 - **AND** an unrelated newer preparation or active playback session remains unaffected
 
+## Corrections to approved artifacts
+
+- Sealed artifact: Proposal/proposal.md
+  Incorrect statement: Start the service “as playback begins from the visible
+  reader playback path.”
+  Corrected statement: Start and promote the service synchronously when the
+  user selects the in-app playback provider, before cache revalidation,
+  download, or a delayed service connection. This user-action boundary avoids
+  deferring a foreground-service start until asynchronous work may finish after
+  the app backgrounds. A cancellable “Preparing audio” notification can appear
+  while that work runs; opening the provider picker or choosing the external
+  voice app does not start the service. This timing correction preserves the
+  Proposal's goal of keeping active playback alive after the reader unbinds.
+
 ## REMOVED Requirements
 
 <!-- archive-guard:superseded-sentence-v1 {"requirement":"TtsPlaybackService as foreground bound service","scenario":"Service destroyed when no clients and not foreground","sentence":"- **WHEN** the last client unbinds and the service is not in foreground state","replacement":"- **WHEN** the last client unbinds and the service is neither in foreground state nor in started state"} -->
