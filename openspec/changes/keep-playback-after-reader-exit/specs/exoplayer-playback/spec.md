@@ -25,6 +25,11 @@ The client-side service-start call and service-side foreground promotion SHALL h
 - **AND** the service enters the started and foreground states with a cancellable “Preparing audio” notification
 - **AND** accepting a verified cached chapter consumes that preparation and begins playback in the same started session
 
+#### Scenario: Pending Play remains eligible after the reader reaches onStop
+- **WHEN** a Play request is pending and the reader reaches `onStop()` while its view remains alive
+- **AND** cache revalidation, audio download, or delayed service binding completes afterward
+- **THEN** the request remains eligible to begin playback without another Play action or the reader becoming visible again
+
 #### Scenario: Playing service survives the reader's last unbind
 - **WHEN** the service is `PLAYING` or `BUFFERING` in its started foreground session
 - **AND** `ReaderFragment` removes its final binding when the reader view is destroyed
