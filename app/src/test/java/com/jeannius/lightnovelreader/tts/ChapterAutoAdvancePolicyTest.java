@@ -520,8 +520,8 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     private ServiceFixture newServiceFixture() throws Exception {
-        File cacheDir = tempFolder.newFolder("cache");
-        File metaFile = new File(tempFolder.getRoot(), "cache-meta.json");
+        File cacheDir = tempFolder.newFolder();
+        File metaFile = tempFolder.newFile();
         AudioCacheManager cacheManager = new AudioCacheManager(cacheDir, metaFile, 1024 * 1024);
         ExoPlayer player = mock(ExoPlayer.class);
         TtsPlaybackService service = mock(
