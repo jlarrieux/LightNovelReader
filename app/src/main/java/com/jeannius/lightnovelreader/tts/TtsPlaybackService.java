@@ -171,18 +171,12 @@ public class TtsPlaybackService extends Service {
                                                       @NonNull MediaSession.ControllerInfo controller,
                                                       @NonNull Intent intent) {
                         KeyEvent event = readKeyEvent(intent);
-                        if (event == null || !isSkipMediaKey(event.getKeyCode())) {
-                            return false;
-                        }
-                        if (event.getAction() == KeyEvent.ACTION_DOWN
-                                && event.getRepeatCount() == 0) {
-                            if (event.getKeyCode() == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                                skipBackwardThirtySeconds();
-                            } else {
-                                skipForwardThirtySeconds();
-                            }
-                        }
-                        return true;
+                        return event != null && MediaButtonSkipHandler.dispatch(
+                                event.getKeyCode(),
+                                event.getAction(),
+                                event.getRepeatCount(),
+                                TtsPlaybackService.this::skipBackwardThirtySeconds,
+                                TtsPlaybackService.this::skipForwardThirtySeconds);
                     }
                 })
                 .build();
@@ -565,11 +559,6 @@ public class TtsPlaybackService extends Service {
         }
         //noinspection deprecation
         return intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
-    }
-
-    private static boolean isSkipMediaKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
-                || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
     }
 
     private void executeTimedSleep() {
