@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_020: Android backup and cleartext decisions documented
 - 2026-12-12 chg_lightnovelreader_019: the saved reading position follows auto-play
 - 2026-12-11 chg_lightnovelreader_018: playback keeps going after you leave the reader
 - 2026-12-11 chg_lightnovelreader_017: headphone next/previous keys skip 30 seconds
@@ -21,6 +22,14 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_020: Android backup and cleartext decisions documented
+
+Commits `09729b1` and `b0abff4`; Akasha `6b1bce8edff15c102fb69006`. Talit (phase hotfix) with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Jean's decision J35-A (relayed by the Reading and media Strategist, 2026-12-11 09:40 CST): keep Android cloud backup on and document it. Overlord technical ruling: keep cleartext on because the default audio server is http on the private network and Android's rules cannot name address ranges. The manifest (two comments), `backup_rules.xml`, `data_extraction_rules.xml` and `README.md` now state both decisions; no setting changed. The reviewer withheld once (Low): omitting the device-transfer section leaves Android's default transfer on, now stated.
+
+Proof of green tests: none run; comments and README only. The last unit proof is 292 of 292 at `a8399b9` (run `8e501700-fa09-4a22-83a9-fbbc0c4a2ce0`); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`).
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-12 (chg_lightnovelreader_019: the saved reading position follows auto-play)
 
 ## 2026-12-12 chg_lightnovelreader_019: the saved reading position follows auto-play
 

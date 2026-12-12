@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-12 (chg_lightnovelreader_019: the saved reading position follows auto-play)
-**Anchor:** main @ a8399b9
+**Last updated:** 2026-12-12 (chg_lightnovelreader_020: Android backup and cleartext decisions documented)
+**Anchor:** main @ b0abff4
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -26,6 +26,8 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Backup and network decisions documented (`chg_lightnovelreader_020`, Talit, b0abff4, Akasha `6b1bce8edff15c102fb69006`): Android cloud backup stays on and cleartext traffic stays allowed (the default audio server is http on the private network); the manifest, both backup rule files and the README now say so. Comments and README only, no behaviour changed; nothing built or run. Not verified: whether any saved novel link is http, and what a real restore brings back. Before it:
 
 Saved position follows auto-play (`chg_lightnovelreader_019`, a8399b9, Akasha `6b1c1ec2906e3b6f7bd6a325`, archived as
 `openspec/changes/archive/2026-12-12-reading-position-follows-autoplay/`): when auto-play starts the next cached chapter and it is actually playing, the saved reading position (local records and the server sync) moves to that chapter, with no reader screen alive; a missing or not-ready next chapter stops auto-play on the last chapter that started, never skipping ahead. A failed server sync is logged and dropped once. The screen does not turn the page, so rotating the phone may show the old chapter while the saved place is ahead. Unit-tested on server2 (292 of 292); not tried on a device. Before it:
@@ -113,8 +115,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Document backup and network settings `6b1bce8edff15c102fb69006` | unblocked, low |
-| 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
+| 1 | Recheck the 0:00 display after re-creating the reader `6b1ce18ea46ab8e979b1cba6` | blocked by `6b1ba894b8214b1d887422b6` |
+| 2 | Reader opens on the saved chapter when recreated `6b1d0247524d0541f51cd60f` | unblocked |
+| 3 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
 
 ## Findings and risks
 

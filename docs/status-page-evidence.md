@@ -58,3 +58,12 @@ Replaces the Header row and the saved-position line in Open checks.
 | --- | --- | --- |
 | Header | Describes code at base `a8399b9`. | `git log`: last implementation commit of chg_lightnovelreader_019. |
 | Open checks | The saved position follows auto-play, the screen does not, unit-tested only. | `openspec/specs/exoplayer-playback/spec.md`, requirement "Handoff lifetime and reader-position boundary". |
+
+## Update 2026-12-12, chg_lightnovelreader_020
+
+Replaces the Header row and the Backups and recovery sentence about sample rules.
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `b0abff4`. | `git log`: last commit of chg_lightnovelreader_020. |
+| Backups and recovery | Cloud backup stays on by decision; rule files and README document it. | `app/src/main/res/xml/backup_rules.xml`, `app/src/main/res/xml/data_extraction_rules.xml`, README section "Android backup and network access", Akasha `6b1bce8edff15c102fb69006`. |
