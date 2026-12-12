@@ -8,5 +8,5 @@
     <cloud-backup>
         <!-- No include or exclude rules: default domains are included; nothing is excluded today. -->
     </cloud-backup>
-    <!-- Device transfer is not configured here. -->
+    <!-- No device-transfer section is configured; Android's default device-transfer behavior remains enabled for eligible app data. -->
 </data-extraction-rules>
