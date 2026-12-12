@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 increment plan (task 6b1bcfaddff15c102fb6900a)
 - 2026-12-12 chg_lightnovelreader_022: stale auto-advance spec scenario reworded
 - 2026-12-12 chg_lightnovelreader_021: the reader opens on the saved chapter when it is recreated
 - 2026-12-12 chg_lightnovelreader_020: Android backup and cleartext decisions documented
@@ -24,6 +25,10 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 increment plan (task 6b1bcfaddff15c102fb6900a)
+
+No change record; a solo planning task by Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist ruled option A: four combined planned increments after MVP (Logging and observability, Backups and recovery, Security, Deployment), none started; Alerting stays gated until MVP. `status.html` rows updated. Akasha cannot relate an increment to a task in another project, so the Deployment increment names the Janus builder `6b1ba894b8214b1d887422b6` in its text only.
 
 ## 2026-12-12 chg_lightnovelreader_022: stale auto-advance spec scenario reworded
 

@@ -1,6 +1,6 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-12 (chg_lightnovelreader_022: stale auto-advance spec scenario reworded)
+**Last updated:** 2026-12-12 (increment plan recorded in Akasha; no code change)
 **Anchor:** main @ 83926a4
 **Status:** active
 
@@ -26,6 +26,8 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Increment plan (Akasha `6b1bcfaddff15c102fb6900a`, option A ruled by the Reading and media Strategist): four planned increments after MVP, none started: Logging and observability `6b1d6b9f5533424b9ee9037d`, Backups and recovery `6b1d6ba15533424b9ee9037e`, Security `6b1d6ba45533424b9ee9037f`, Deployment `6b1d6ba75533424b9ee90380` (waits on the Janus builder `6b1ba894b8214b1d887422b6`). Alerting has none: gated until MVP. Before it:
 
 Stale spec scenario reworded (`chg_lightnovelreader_022`, Talit, 83926a4, Akasha `6b1ca11937c5047ed71e8241`): the `exoplayer-playback` scenario "Service uses pre-computed cache key" now reads "Service claims the confirmed cache snapshot for auto-advance", matching the code (`markLoadedIfCurrent`, since chg_lightnovelreader_016). Wording only; no code or behaviour changed, no tests run. Before it:
 

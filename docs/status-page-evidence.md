@@ -80,3 +80,15 @@ Replaces the Header row and the saved-position line in Open checks.
 ## Update 2026-12-12, chg_lightnovelreader_022
 
 No page claim changes. The status page describes code at `8330b19`; chg_lightnovelreader_022 changed one spec scenario in `openspec/specs/exoplayer-playback/spec.md` and no code.
+
+## Update 2026-12-12, task 6b1bcfaddff15c102fb6900a (increment plan)
+
+Replaces the "No increment" lines of the Logging, Observability, Security, Backups and recovery and Deployment sections; Alerting keeps "No increment" (gated until MVP by Alerting Rules Rule 1).
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Logging, Observability | Planned increment `6b1d6b9f5533424b9ee9037d`, after MVP, not started. | Akasha read 2026-12-12 09:43 CST (create result). |
+| Backups and recovery | Planned increment `6b1d6ba15533424b9ee9037e`. | same read. |
+| Security | Planned increment `6b1d6ba45533424b9ee9037f`. | same read. |
+| Deployment | Planned increment `6b1d6ba75533424b9ee90380`. | same read. |
+| Alerting | No increment, gated until MVP. | Alerting Rules Rule 1; Strategist ruling A, 2026-12-12. |
