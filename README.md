@@ -36,6 +36,12 @@ Light Novel Reader is an Android app that extracts clean text from light novel w
 - **Website Synonyms**: Handle different domain variations for the same novel site
 - **Parser Management**: Enable/disable specific website parsers
 
+## Android backup and network access
+
+Cloud backup remains enabled deliberately. The backup rule files leave Android’s default backup domains included, with nothing excluded today. Source stores novel titles and links, current reading positions, personal notes, the audio server address, and audio job queue files in app data. Rendered audio is stored in the app cache. A source search found no stored credential. Which of these items Android actually restores has not been verified. Whether any saved novel link uses HTTP has not been verified.
+
+Cleartext traffic remains allowed because the default audio server address is HTTP on the private network. That default is set in `TtsServerConfig` (`app/src/main/java/com/jeannius/lightnovelreader/tts/TtsServerConfig.java`). Android network security rules cannot name address ranges.
+
 ## 🌐 Supported Websites
 
 The app includes parsers for popular light novel websites:

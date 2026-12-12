@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+   Cloud backup is deliberately kept on. With no include or exclude rules,
+   Android includes the default backup domains and nothing is excluded today.
+   This preserves the app's locally stored reading library and preferences.
+   Whether a real restore brings back each item has not been verified.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <!-- No include or exclude rules: default domains are included; nothing is excluded today. -->
     </cloud-backup>
-    <!--
-    <device-transfer>
-        <include .../>
-        <exclude .../>
-    </device-transfer>
-    -->
+    <!-- Device transfer is not configured here. -->
 </data-extraction-rules>
