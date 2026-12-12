@@ -69,15 +69,19 @@ fresh generation without refetching the source chapter.
 
 The reader and service have different `ChapterPrefetcher` instances and
 generations. Narrow reader navigation and `onDestroyView()` cleanup to
-reader-owned work. The current reader teardown also calls `TtsJobClient.cancelAll()`
-and shuts down the singleton offline queue; either action could cancel the
-service request despite separate prefetchers. Replace that broad teardown with
-reader-owned future cancellation and shared offline-queue ownership: the reader
-holds a queue lease for its view, and the service holds one while its
-service-owned prefetcher exists. Start the existing queue for the first owner
-and shut it down only after the last owner releases it. Do not cancel all
-singleton client futures when the reader view closes. This is in-memory
-lifecycle coordination only; it adds no persistence or server behavior.
+reader-owned work. The current reader teardown calls
+`TtsJobClient.cancelAll()`, which cancels futures tracked by the shared client,
+including an in-flight service prefetch lookup. `shutdownOfflineQueue()` has a
+different scope: it invalidates queue work, unregisters its connectivity
+callback, cancels its scheduled probe, and shuts down its cycle executor. It
+does not itself cancel the `ChapterPrefetcher` request or the lookup running on
+the client's separate I/O executor. Preserve queue connectivity monitoring
+with shared offline-queue ownership: the reader holds a queue lease for its
+view, and the service holds one while its service-owned prefetcher exists. Start
+the existing queue for the first owner and shut it down only after the last
+owner releases it. Do not cancel all singleton client futures when the reader
+view closes. This is in-memory lifecycle coordination only; it adds no
+persistence or server behavior.
 
 ## Inputs and request behavior
 
@@ -146,11 +150,7 @@ preference. No other spec or persistence contract needs to change.
 
 ## Corrections to approved artifacts
 
-Sealed artifact: `proposal.md`
-
-Incorrect statement: `ReaderFragment.onDestroy()` shuts down the reader-owned
-prefetcher.
-
-Corrected statement: `ReaderFragment.onDestroyView()` calls
-`ChapterPrefetcher.shutdown()` and clears the fragment field; `onDestroy()`
-shuts down the fragment's `TextToSpeech` instance.
+No correction is needed. The sealed `Proposal/proposal.md` already states that
+`ReaderFragment.onDestroyView()` shuts down the reader-owned prefetcher. The
+previous correction entry misattributed an `onDestroy()` claim that is not in
+the sealed Proposal.
