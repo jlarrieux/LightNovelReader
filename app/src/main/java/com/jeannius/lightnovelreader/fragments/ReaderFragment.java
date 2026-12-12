@@ -558,17 +558,17 @@ public class ReaderFragment extends Fragment {
                     JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
                 }
 
-                if (readingPositionRepository != null) {
-                    readingPositionRepository.saveReadingPosition(currentLink, titleAndHost,
-                            previousLink, nextLink, getActivity());
-                }
-
                 chapterHandoff.setNextChapter(loadGeneration, url, nextLink);
                 if (nextLink != null && !nextLink.isEmpty()) {
                     ensurePrefetcher();
                     prefetcher.prefetch(url, nextLink, titleAndHost,
                             freeNovelSynonyms, blockedStringsSet,
                             candidate -> offerPrefetchedCandidate(loadGeneration, candidate));
+                }
+
+                if (readingPositionRepository != null) {
+                    readingPositionRepository.saveReadingPosition(currentLink, titleAndHost,
+                            previousLink, nextLink, getActivity());
                 }
 
                 loadNotesForCurrentNovel(currentLink);

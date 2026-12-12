@@ -13,27 +13,27 @@ import java.nio.file.Paths;
 
 /**
  * Verifies T3 integration ordering by statically analyzing the ReaderFragment source.
- * The spec requires: prefetch → sync → loadNotesForCurrentNovel (notes restoration).
+ * The spec requires: prefetch → save/sync → loadNotesForCurrentNovel (notes restoration).
  */
 public class ReaderFragmentIntegrationOrderTest {
 
     @Test
-    public void syncPosition_calledAfterPrefetch_andBeforeNotesRestoration() throws IOException {
+    public void saveReadingPosition_calledAfterPrefetch_andBeforeNotesRestoration() throws IOException {
         Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
         String source = new String(Files.readAllBytes(sourcePath));
 
         int prefetchIdx = source.indexOf("prefetcher.prefetch(");
-        int syncIdx = source.indexOf("syncClient.syncPosition(");
-        int notesIdx = source.indexOf("loadNotesForCurrentNovel(", syncIdx > 0 ? syncIdx : 0);
+        int saveIdx = source.indexOf("readingPositionRepository.saveReadingPosition(");
+        int notesIdx = source.indexOf("loadNotesForCurrentNovel(", saveIdx > 0 ? saveIdx : 0);
 
         assertTrue("prefetcher.prefetch() should exist in source", prefetchIdx > 0);
-        assertTrue("syncClient.syncPosition() should exist in source", syncIdx > 0);
-        assertTrue("loadNotesForCurrentNovel() should exist after syncPosition in source", notesIdx > 0);
+        assertTrue("readingPositionRepository.saveReadingPosition() should exist in source", saveIdx > 0);
+        assertTrue("loadNotesForCurrentNovel() should exist after position save in source", notesIdx > 0);
 
-        assertTrue("syncPosition must come after prefetch in source order",
-                syncIdx > prefetchIdx);
-        assertTrue("loadNotesForCurrentNovel must come after syncPosition in source order",
-                notesIdx > syncIdx);
+        assertTrue("position save must come after prefetch in source order",
+                saveIdx > prefetchIdx);
+        assertTrue("loadNotesForCurrentNovel must come after position save in source order",
+                notesIdx > saveIdx);
     }
 
     @Test
@@ -91,7 +91,7 @@ public class ReaderFragmentIntegrationOrderTest {
 
         int helperStart = source.indexOf("private void playOrDeferUntilServiceBound(");
         int pendingHelperStart = source.indexOf("private void playPendingAudioWhenServiceConnected(", helperStart);
-        int nextMethodStart = source.indexOf("private void backupToCloudIfSignedIn(", pendingHelperStart);
+        int nextMethodStart = source.indexOf("private boolean isCurrentPlaybackRequest(", pendingHelperStart);
         assertTrue("service-bound playback helpers should exist", helperStart >= 0
                 && pendingHelperStart > helperStart && nextMethodStart > pendingHelperStart);
         String helpers = source.substring(helperStart, nextMethodStart);

@@ -18,6 +18,7 @@
 - `app/src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java` use the shared repository for reader loads without following audio on screen
 - `app/src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java` persist only when an accepted candidate actually starts
 - `app/src/test/java/com/jeannius/lightnovelreader/tts/ChapterAutoAdvancePolicyTest.java` cover playback-start timing and the last-started-chapter boundary
+- `app/src/test/java/com/jeannius/lightnovelreader/fragments/ReaderFragmentIntegrationOrderTest.java` update the source-order assertion for the shared position repository and retain playback-helper coverage after the removed backup helper; Overlord-authorized addition
 - `app/src/test/java/com/jeannius/lightnovelreader/tts/ChapterPrefetcherTest.java` assert an unavailable direct next chapter delivers no candidate
 - `scripts/server2_result_gate.py` require the declared JVM test inventory
 
