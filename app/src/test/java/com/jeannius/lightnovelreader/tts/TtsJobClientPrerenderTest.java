@@ -10,6 +10,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -55,6 +56,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
@@ -987,12 +989,19 @@ public class TtsJobClientPrerenderTest {
         setField(playbackService, "audioCacheManager", cacheManager);
         setField(playbackService, "player", player);
         setField(playbackService, "playbackState", TtsPlaybackState.STOPPED);
+        long preparationId = 1L;
+        setField(playbackService, "preparationRequestId", preparationId);
+        setField(playbackService, "preparationForegroundRequestId", preparationId);
+        setField(playbackService, "latestPreparationRequestId", preparationId);
+        setField(playbackService, "serviceStarted", true);
+        setField(playbackService, "listeners", new CopyOnWriteArrayList<>());
+        doNothing().when(playbackService).updateNotification();
 
         String audioUri = audioFile.toURI().toString();
         Uri parsedUri = mock(Uri.class);
         try (MockedStatic<Uri> uriParser = mockStatic(Uri.class)) {
             uriParser.when(() -> Uri.parse(audioUri)).thenReturn(parsedUri);
-            playbackService.play(SAMPLE_CHAPTER, key);
+            playbackService.play(SAMPLE_CHAPTER, key, preparationId);
 
             ArgumentCaptor<MediaItem> mediaItem = ArgumentCaptor.forClass(MediaItem.class);
             InOrder playerCalls = inOrder(player);

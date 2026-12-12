@@ -36,6 +36,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityOptionsCompat;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
 import com.jeannius.lightnovelreader.JeanniusLogger;
@@ -52,6 +53,7 @@ import com.jeannius.lightnovelreader.tts.CachedPlaybackCoordinator;
 import com.jeannius.lightnovelreader.tts.TtsJobClient;
 import com.jeannius.lightnovelreader.tts.ChapterPrefetcher;
 import com.jeannius.lightnovelreader.tts.NextChapterCandidate;
+import com.jeannius.lightnovelreader.tts.PlaybackServiceLifecycle;
 import com.jeannius.lightnovelreader.tts.ReaderChapterHandoff;
 import com.jeannius.lightnovelreader.tts.TtsOfflineQueue;
 import com.jeannius.lightnovelreader.tts.TtsPlaybackService;
@@ -75,8 +77,11 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class ReaderFragment extends Fragment {
+
+    private static final AtomicLong PLAYBACK_REQUEST_SEQUENCE = new AtomicLong();
     
     private static final String CURRENT_LINK_FILE_NAME = "currentLinkFileName";
     private static final String NEXT_LINK_FILE_NAME = "nextLinkFileName";
@@ -126,8 +131,13 @@ public class ReaderFragment extends Fragment {
 
     private TtsPlaybackService playbackService;
     private boolean serviceBound = false;
+    private boolean serviceBindRequested = false;
+    private long currentPlaybackRequestId;
+    private long deferredPreparationRequestId;
+    private Runnable deferredPreparationWork;
     private String pendingPlaybackChapterUrl;
     private String pendingPlaybackCacheKey;
+    private long pendingPlaybackRequestId;
     private PlaybackStateListener playbackStateListener;
     private LinearLayout playbackControlBar;
     private ImageButton playPauseButton;
@@ -178,6 +188,7 @@ public class ReaderFragment extends Fragment {
             playbackService.addPlaybackStateListener(playbackStateListener);
             restorePlaybackUI();
             deliverPendingCandidateToService();
+            runDeferredPreparationWork();
             playPendingAudioWhenServiceConnected();
         }
         @Override
@@ -280,8 +291,7 @@ public class ReaderFragment extends Fragment {
         awaitingText = view.findViewById(R.id.playback_awaiting_text);
         setupPlaybackControls();
 
-        Intent serviceIntent = new Intent(requireContext(), TtsPlaybackService.class);
-        requireContext().bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+        requestPlaybackServiceBinding();
     }
 
     @Override
@@ -609,47 +619,10 @@ public class ReaderFragment extends Fragment {
         TtsProviderManager.ProviderCallback callback = new TtsProviderManager.ProviderCallback() {
             @Override
             public void onS1MiniSelected() {
-                JeanniusLogger.log("ReaderTTS", "onS1MiniSelected, checking cache first");
-                TtsJobClient client = TtsJobClient.getInstance(getContext());
-                String chapterUrl = currentLink;
-                String text = tempText.toString();
-                String cacheKey = TtsJobClient.buildIdempotencyKey(chapterUrl, text, TtsJobClient.VOICE);
-                AudioCacheManager cacheManager = client.getAudioCacheManager();
-
-                cancelCachedPlayCheck();
-                AudioCacheManager.CacheSnapshot cachedSnapshot = cacheManager.snapshot(cacheKey);
-                if (cachedSnapshot != null) {
-                    startCachedPlayRevalidation(client, cachedSnapshot, chapterUrl, cacheKey);
-                    return;
-                }
-
-                loadingLayout.setVisibility(View.GONE);
-                client.fetchPrerenderedAudio(text, chapterUrl).thenAcceptAsync(file -> {
-                    if (!isAdded()) return;
-                    String readyKey = TtsJobClient.buildIdempotencyKey(chapterUrl, text, TtsJobClient.VOICE);
-                    playOrDeferUntilServiceBound(chapterUrl, readyKey);
-                }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
-                .exceptionally(ex -> {
-                    if (!isAdded()) return null;
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    requireActivity().runOnUiThread(() -> {
-                        if (!isAdded()) return;
-                        if (cause instanceof CancellationException) {
-                            return;
-                        } else if (cause instanceof TtsJobClient.TtsNotReadyException) {
-                            loadingLayout.setVisibility(View.GONE);
-                            toastUser("not ready yet");
-                        } else {
-                            ttsProviderManager.suggestFallback(requireContext(),
-                                    cause.getMessage(),
-                                    new TtsProviderManager.ProviderCallback() {
-                                        @Override public void onS1MiniSelected() {}
-                                        @Override public void onVoiceAloudSelected() { launchTtsApp(); }
-                                    });
-                        }
-                    });
-                    return null;
-                });
+                long requestId = beginInAppPlaybackRequest();
+                if (requestId == 0L) return;
+                runAfterPreparationAccepted(requestId,
+                        () -> startInAppPlaybackWork(requestId));
             }
 
             @Override
@@ -660,9 +633,170 @@ public class ReaderFragment extends Fragment {
         ttsProviderManager.resolveProvider(requireContext(), callback);
     }
 
+    private long beginInAppPlaybackRequest() {
+        if (!isAdded() || tempText == null || tempText.length() == 0) return 0L;
+
+        if (currentPlaybackRequestId != 0L) {
+            failPlaybackRequest(currentPlaybackRequestId, null);
+        }
+        cancelCachedPlayCheck();
+        deferredPreparationRequestId = 0L;
+        deferredPreparationWork = null;
+        pendingPlaybackChapterUrl = null;
+        pendingPlaybackCacheKey = null;
+        pendingPlaybackRequestId = 0L;
+        if (!requestPlaybackServiceBinding()) {
+            toastUser("Unable to connect to playback");
+            return 0L;
+        }
+
+        long requestId = PLAYBACK_REQUEST_SEQUENCE.incrementAndGet();
+        boolean activePlayback = playbackService != null
+                && playbackService.getPlaybackState() != TtsPlaybackState.STOPPED;
+        PlaybackServiceLifecycle.ProviderDecision decision =
+                PlaybackServiceLifecycle.onProviderSelected(true, activePlayback);
+        if (decision == PlaybackServiceLifecycle.ProviderDecision.IGNORE_EXTERNAL_PROVIDER) {
+            return 0L;
+        }
+
+        currentPlaybackRequestId = requestId;
+        Intent prepareIntent = new Intent(requireContext(), TtsPlaybackService.class)
+                .setAction(TtsPlaybackService.ACTION_PREPARE_PLAYBACK)
+                .putExtra(TtsPlaybackService.EXTRA_PREPARATION_ID, requestId);
+        try {
+            // This call is made directly from the provider-selection callback, before
+            // cache validation or any network work can outlive the visible activity.
+            ContextCompat.startForegroundService(requireContext(), prepareIntent);
+        } catch (RuntimeException error) {
+            currentPlaybackRequestId = 0L;
+            JeanniusLogger.log("ReaderTTS", "Playback service start refused; pending Play dropped: "
+                    + error.getClass().getSimpleName());
+            toastUser("Unable to start playback. Return to the reader and press Play again.");
+            return 0L;
+        }
+
+        if (serviceBound && playbackService != null) {
+            if (!playbackService.beginPlaybackPreparation(requestId)) {
+                currentPlaybackRequestId = 0L;
+                toastUser("Unable to prepare playback");
+                return 0L;
+            }
+        }
+        return requestId;
+    }
+
+    private boolean requestPlaybackServiceBinding() {
+        if (serviceBound || serviceBindRequested) return true;
+        if (!isAdded()) return false;
+        Intent serviceIntent = new Intent(requireContext(), TtsPlaybackService.class);
+        serviceBindRequested = requireContext().bindService(
+                serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+        return serviceBindRequested;
+    }
+
+    private void runAfterPreparationAccepted(long requestId, Runnable work) {
+        if (!isCurrentPlaybackRequest(requestId)) return;
+        if (serviceBound && playbackService != null) {
+            if (!playbackService.isPlaybackPreparationAccepted(requestId)
+                    && !playbackService.beginPlaybackPreparation(requestId)) {
+                failPlaybackRequest(requestId, "Unable to prepare playback");
+                return;
+            }
+            work.run();
+            return;
+        }
+        deferredPreparationRequestId = requestId;
+        deferredPreparationWork = work;
+    }
+
+    private void runDeferredPreparationWork() {
+        long requestId = deferredPreparationRequestId;
+        Runnable work = deferredPreparationWork;
+        deferredPreparationRequestId = 0L;
+        deferredPreparationWork = null;
+        if (requestId == 0L || work == null || !isCurrentPlaybackRequest(requestId)) return;
+        if (playbackService == null
+                || (!playbackService.isPlaybackPreparationAccepted(requestId)
+                && !playbackService.beginPlaybackPreparation(requestId))) {
+            failPlaybackRequest(requestId, "Unable to prepare playback");
+            return;
+        }
+        work.run();
+    }
+
+    private void startInAppPlaybackWork(long requestId) {
+        if (!isAdded() || !isCurrentPlaybackRequest(requestId)
+                || tempText == null || tempText.length() == 0) {
+            failPlaybackRequest(requestId, "The selected chapter is no longer available");
+            return;
+        }
+
+        JeanniusLogger.log("ReaderTTS", "onS1MiniSelected, checking cache first");
+        TtsJobClient client = TtsJobClient.getInstance(requireContext());
+        String chapterUrl = currentLink;
+        String text = tempText.toString();
+        String cacheKey = TtsJobClient.buildIdempotencyKey(
+                chapterUrl, text, TtsJobClient.VOICE);
+        AudioCacheManager cacheManager = client.getAudioCacheManager();
+
+        AudioCacheManager.CacheSnapshot cachedSnapshot;
+        try {
+            cachedSnapshot = cacheManager.snapshot(cacheKey);
+        } catch (RuntimeException error) {
+            failPlaybackRequest(requestId, "Unable to check cached audio");
+            return;
+        }
+        if (cachedSnapshot != null) {
+            try {
+                startCachedPlayRevalidation(
+                        client, cachedSnapshot, chapterUrl, cacheKey, requestId);
+            } catch (RuntimeException error) {
+                failPlaybackRequest(requestId, "Unable to check cached audio");
+            }
+            return;
+        }
+
+        loadingLayout.setVisibility(View.GONE);
+        CompletableFuture<File> download;
+        try {
+            download = client.fetchPrerenderedAudio(text, chapterUrl);
+        } catch (RuntimeException error) {
+            failPlaybackRequest(requestId, "Unable to prepare cached audio");
+            return;
+        }
+        download.thenAcceptAsync(file -> {
+            if (!isAdded() || !isCurrentPlaybackRequest(requestId)) return;
+            String readyKey = TtsJobClient.buildIdempotencyKey(
+                    chapterUrl, text, TtsJobClient.VOICE);
+            playOrDeferUntilServiceBound(chapterUrl, readyKey, requestId);
+        }, ContextCompat.getMainExecutor(requireContext())).exceptionally(ex -> {
+            if (!isAdded() || !isCurrentPlaybackRequest(requestId)) return null;
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            requireActivity().runOnUiThread(() -> {
+                if (!isAdded() || !isCurrentPlaybackRequest(requestId)) return;
+                failPlaybackRequest(requestId, null);
+                if (cause instanceof CancellationException) {
+                    return;
+                } else if (cause instanceof TtsJobClient.TtsNotReadyException) {
+                    loadingLayout.setVisibility(View.GONE);
+                    toastUser("not ready yet");
+                } else {
+                    ttsProviderManager.suggestFallback(requireContext(),
+                            cause.getMessage(),
+                            new TtsProviderManager.ProviderCallback() {
+                                @Override public void onS1MiniSelected() {}
+                                @Override public void onVoiceAloudSelected() { launchTtsApp(); }
+                            });
+                }
+            });
+            return null;
+        });
+    }
+
     private void startCachedPlayRevalidation(TtsJobClient client,
                                              AudioCacheManager.CacheSnapshot snapshot,
-                                             String chapterUrl, String cacheKey) {
+                                             String chapterUrl, String cacheKey,
+                                             long requestId) {
         CachedPlaybackCoordinator.Request request =
                 cachedPlaybackCoordinator.begin(chapterUrl, cacheKey);
         loadingText.setText("Checking cached audio...");
@@ -684,18 +818,21 @@ public class ReaderFragment extends Fragment {
                 chapterUrl, snapshot, true, replacementGate);
         cachedPlayFuture = future;
         future.whenCompleteAsync((file, error) -> {
-            if (!isAdded() || !cachedPlaybackCoordinator.isCurrent(request)) return;
+            if (!isAdded() || !isCurrentPlaybackRequest(requestId)
+                    || !cachedPlaybackCoordinator.isCurrent(request)) return;
             if (!cachedPlaybackCoordinator.finish(request)) return;
             cachedPlayFuture = null;
             loadingLayout.setVisibility(View.GONE);
             if (error == null && file != null) {
                 CachedPlaybackCoordinator.installFromStart(file,
                         (selectedFile, startPositionMs) ->
-                                playOrDeferUntilServiceBound(chapterUrl, cacheKey));
+                                playOrDeferUntilServiceBound(
+                                        chapterUrl, cacheKey, requestId));
                 return;
             }
             Throwable cause = error != null && error.getCause() != null
                     ? error.getCause() : error;
+            failPlaybackRequest(requestId, null);
             if (cause instanceof CancellationException) return;
             if (cause instanceof TtsJobClient.TtsNotReadyException) {
                 toastUser("not ready yet");
@@ -1073,8 +1210,14 @@ public class ReaderFragment extends Fragment {
     }
 
 
-    private void checkNotificationPermissionAndPlay(String chapterUrl, String cacheKey) {
-        if (!isAdded()) return;
+    private void checkNotificationPermissionAndPlay(String chapterUrl, String cacheKey,
+                                                    long requestId) {
+        if (!isAdded() || !isCurrentPlaybackRequest(requestId)) return;
+        if (!serviceBound || playbackService == null
+                || !playbackService.isPlaybackPreparationAccepted(requestId)) {
+            failPlaybackRequest(requestId, "Unable to prepare playback");
+            return;
+        }
         SharedPreferences prefs = requireContext().getSharedPreferences("tts_config", Context.MODE_PRIVATE);
         boolean promptShown = prefs.getBoolean("tts_notification_prompt_shown", false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !promptShown) {
@@ -1086,25 +1229,76 @@ public class ReaderFragment extends Fragment {
         playbackService.setChapterInfo(
                 titleAndHost != null && !titleAndHost.isEmpty() ? titleAndHost : "Light Novel Reader",
                 currentLink != null ? currentLink : "Playing");
-        playbackService.play(chapterUrl, cacheKey);
+        if (!playbackService.play(chapterUrl, cacheKey, requestId)) {
+            failPlaybackRequest(requestId, "Unable to start playback");
+            return;
+        }
+        currentPlaybackRequestId = 0L;
+        clearPendingPlayback(requestId);
     }
 
-    private void playOrDeferUntilServiceBound(String chapterUrl, String cacheKey) {
+    private void checkNotificationPermissionAndPlay(String chapterUrl, String cacheKey) {
+        long requestId = pendingPlaybackRequestId;
+        pendingPlaybackRequestId = 0L;
+        checkNotificationPermissionAndPlay(chapterUrl, cacheKey, requestId);
+    }
+
+    private void playOrDeferUntilServiceBound(String chapterUrl, String cacheKey,
+                                              long requestId) {
+        if (!isCurrentPlaybackRequest(requestId)) return;
         if (serviceBound && playbackService != null) {
-            checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
+            checkNotificationPermissionAndPlay(chapterUrl, cacheKey, requestId);
             return;
         }
         pendingPlaybackChapterUrl = chapterUrl;
         pendingPlaybackCacheKey = cacheKey;
+        pendingPlaybackRequestId = requestId;
     }
 
     private void playPendingAudioWhenServiceConnected() {
-        if (pendingPlaybackChapterUrl == null || pendingPlaybackCacheKey == null) return;
+        if (pendingPlaybackChapterUrl == null || pendingPlaybackCacheKey == null
+                || pendingPlaybackRequestId == 0L) return;
         String chapterUrl = pendingPlaybackChapterUrl;
         String cacheKey = pendingPlaybackCacheKey;
         pendingPlaybackChapterUrl = null;
         pendingPlaybackCacheKey = null;
         checkNotificationPermissionAndPlay(chapterUrl, cacheKey);
+    }
+
+    private boolean isCurrentPlaybackRequest(long requestId) {
+        return PlaybackServiceLifecycle.isCurrentRequest(
+                currentPlaybackRequestId, requestId);
+    }
+
+    private void clearPendingPlayback(long requestId) {
+        if (pendingPlaybackRequestId != requestId) return;
+        pendingPlaybackChapterUrl = null;
+        pendingPlaybackCacheKey = null;
+        pendingPlaybackRequestId = 0L;
+    }
+
+    private void failPlaybackRequest(long requestId, String message) {
+        if (!isCurrentPlaybackRequest(requestId)) return;
+        if (serviceBound && playbackService != null) {
+            playbackService.cancelPlaybackPreparation(requestId);
+        } else if (getContext() != null) {
+            Intent cancelIntent = new Intent(requireContext(), TtsPlaybackService.class)
+                    .setAction(TtsPlaybackService.ACTION_CANCEL_PREPARATION)
+                    .putExtra(TtsPlaybackService.EXTRA_PREPARATION_ID, requestId);
+            try {
+                requireContext().startService(cancelIntent);
+            } catch (RuntimeException error) {
+                JeanniusLogger.log("ReaderTTS", "Playback preparation cancellation refused: "
+                        + error.getClass().getSimpleName());
+            }
+        }
+        currentPlaybackRequestId = 0L;
+        if (deferredPreparationRequestId == requestId) {
+            deferredPreparationRequestId = 0L;
+            deferredPreparationWork = null;
+        }
+        clearPendingPlayback(requestId);
+        if (message != null && isAdded()) toastUser(message);
     }
 
 
@@ -1125,8 +1319,12 @@ public class ReaderFragment extends Fragment {
     public void onDestroyView() {
         cancelCachedPlayCheck();
         chapterHandoff.invalidate();
+        if (currentPlaybackRequestId != 0L) {
+            failPlaybackRequest(currentPlaybackRequestId, null);
+        }
         pendingPlaybackChapterUrl = null;
         pendingPlaybackCacheKey = null;
+        pendingPlaybackRequestId = 0L;
         if (prefetcher != null) {
             prefetcher.shutdown();
             prefetcher = null;
@@ -1135,8 +1333,9 @@ public class ReaderFragment extends Fragment {
             playbackService.removePlaybackStateListener(playbackStateListener);
             playbackStateListener = null;
         }
-        if (serviceBound) {
+        if (serviceBindRequested) {
             requireContext().unbindService(serviceConnection);
+            serviceBindRequested = false;
             serviceBound = false;
             playbackService = null;
         }

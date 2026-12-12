@@ -56,6 +56,14 @@ public class TtsPlaybackService extends Service {
     public static final String ACTION_SKIP_BACKWARD = "com.jeannius.lightnovelreader.ACTION_SKIP_BACKWARD";
     public static final String ACTION_SKIP_FORWARD = "com.jeannius.lightnovelreader.ACTION_SKIP_FORWARD";
     public static final String ACTION_NOTIFICATION_DISMISSED = "com.jeannius.lightnovelreader.ACTION_NOTIFICATION_DISMISSED";
+    public static final String ACTION_PREPARE_PLAYBACK =
+            "com.jeannius.lightnovelreader.ACTION_PREPARE_PLAYBACK";
+    public static final String ACTION_CANCEL_PREPARATION =
+            "com.jeannius.lightnovelreader.ACTION_CANCEL_PREPARATION";
+    public static final String ACTION_PREPARATION_DISMISSED =
+            "com.jeannius.lightnovelreader.ACTION_PREPARATION_DISMISSED";
+    public static final String EXTRA_PREPARATION_ID =
+            "com.jeannius.lightnovelreader.EXTRA_PREPARATION_ID";
 
     // SessionCommand construction depends on Android Bundle state. Keep these per-service
     // instances so loading this class for pure JVM helpers does not execute Media3 code.
@@ -79,6 +87,10 @@ public class TtsPlaybackService extends Service {
     private final List<PlaybackStateListener> listeners = new CopyOnWriteArrayList<>();
 
     private TtsPlaybackState playbackState = TtsPlaybackState.STOPPED;
+    private Long preparationRequestId;
+    private Long preparationForegroundRequestId;
+    private boolean serviceStarted;
+    private long latestPreparationRequestId;
     private String currentChapterUrl;
     private String currentCacheKey;
     private NextChapterCandidate nextChapterCandidate;
@@ -215,9 +227,51 @@ public class TtsPlaybackService extends Service {
     }
 
     @Override
+    public boolean onUnbind(Intent intent) {
+        if (preparationRequestId != null) {
+            // The reader has destroyed its view without a pending Play. This also
+            // closes the narrow case where its connection had not completed yet.
+            cancelPlaybackPreparation(preparationRequestId);
+        }
+        PlaybackServiceLifecycle.LastUnbindDecision decision =
+                PlaybackServiceLifecycle.afterLastUnbind(lifecycleState());
+        if (decision == PlaybackServiceLifecycle.LastUnbindDecision.STOP_STARTED_SERVICE) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            serviceStarted = false;
+            stopSelf();
+        }
+        // A started playback service remains alive after its last reader unbinds. An
+        // unstarted, unbound service is left to Android's normal destruction path.
+        return super.onUnbind(intent);
+    }
+
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && intent.getAction() != null) {
             switch (intent.getAction()) {
+                case ACTION_PREPARE_PLAYBACK:
+                    long requestId = intent.getLongExtra(EXTRA_PREPARATION_ID, 0L);
+                    if (requestId <= 0L) {
+                        stopSelf(startId);
+                    } else {
+                        boolean accepted = beginPlaybackPreparation(requestId);
+                        if (!accepted && !serviceStarted && !hasActivePlayback()) {
+                            stopSelf(startId);
+                        }
+                    }
+                    return START_NOT_STICKY;
+                case ACTION_CANCEL_PREPARATION:
+                    long canceledRequestId = intent.getLongExtra(EXTRA_PREPARATION_ID, 0L);
+                    if (!cancelPlaybackPreparation(canceledRequestId)
+                            && preparationRequestId == null
+                            && playbackState == TtsPlaybackState.STOPPED) {
+                        stopSelf(startId);
+                    }
+                    return START_NOT_STICKY;
+                case ACTION_PREPARATION_DISMISSED:
+                    cancelPlaybackPreparation(
+                            intent.getLongExtra(EXTRA_PREPARATION_ID, 0L));
+                    return START_NOT_STICKY;
                 case ACTION_TOGGLE_PLAYBACK:
                     if (playbackState == TtsPlaybackState.PLAYING) {
                         pause();
@@ -244,34 +298,117 @@ public class TtsPlaybackService extends Service {
 
     // ---- Public API ----
 
-    public void play(String chapterUrl, String cacheKey) {
+    public boolean beginPlaybackPreparation(long requestId) {
+        PlaybackServiceLifecycle.State prepared = PlaybackServiceLifecycle.beginPreparation(
+                lifecycleState(), requestId);
+        if (prepared == null) return false;
+
+        applyLifecycleState(prepared);
+        if (!PlaybackServiceLifecycle.shouldShowPreparationNotification(lifecycleState())) {
+            // Keep the existing playback notification visible while another chapter
+            // is being checked or downloaded.
+            return true;
+        }
+        if (preparationForegroundRequestId != null
+                && preparationForegroundRequestId == requestId) {
+            return true;
+        }
+
+        try {
+            promoteForeground(buildPreparationNotification(requestId));
+            preparationForegroundRequestId = requestId;
+            return true;
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Foreground promotion refused; pending Play dropped: "
+                    + error.getClass().getSimpleName());
+            PlaybackServiceLifecycle.State canceled =
+                    PlaybackServiceLifecycle.cancelPreparation(lifecycleState(), requestId);
+            if (canceled != null) applyLifecycleState(canceled);
+            preparationForegroundRequestId = null;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return false;
+        }
+    }
+
+    public boolean isPlaybackPreparationAccepted(long requestId) {
+        return PlaybackServiceLifecycle.acceptsPreparation(lifecycleState(), requestId);
+    }
+
+    public boolean cancelPlaybackPreparation(long requestId) {
+        PlaybackServiceLifecycle.State canceled =
+                PlaybackServiceLifecycle.cancelPreparation(lifecycleState(), requestId);
+        if (canceled == null) return false;
+
+        applyLifecycleState(canceled);
+        if (preparationForegroundRequestId != null
+                && preparationForegroundRequestId == requestId) {
+            preparationForegroundRequestId = null;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        }
+        if (!canceled.getPlaybackActive()) {
+            stopSelf();
+        }
+        return true;
+    }
+
+    public boolean play(String chapterUrl, String cacheKey, long requestId) {
+        PlaybackServiceLifecycle.State current = lifecycleState();
+        if (!PlaybackServiceLifecycle.acceptsPreparation(current, requestId)) return false;
         if (audioCacheManager == null) {
             Log.w(TAG, "play() called but audioCacheManager is null");
-            transitionToStopped();
-            return;
+            cancelPlaybackPreparation(requestId);
+            return false;
         }
+
+        AudioCacheManager.CacheSnapshot snapshot;
+        try {
+            snapshot = audioCacheManager.markLoaded(cacheKey);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to verify playback cache entry", error);
+            cancelPlaybackPreparation(requestId);
+            return false;
+        }
+        if (snapshot == null || snapshot.file == null || !snapshot.file.isFile()) {
+            Log.w(TAG, "play() cache entry is no longer available");
+            try {
+                audioCacheManager.clearLoadedKey(cacheKey);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to release rejected playback cache entry", error);
+            }
+            cancelPlaybackPreparation(requestId);
+            return false;
+        }
+
+        PlaybackServiceLifecycle.State playing =
+                PlaybackServiceLifecycle.consumePreparation(current, requestId);
+        if (playing == null) return false;
 
         if (nextChapterCandidate != null
                 && !nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)) {
             nextChapterCandidate = null;
         }
 
-        clearCurrentMediaItem();
-        AudioCacheManager.CacheSnapshot snapshot = audioCacheManager.markLoaded(cacheKey);
-        if (snapshot == null) {
-            Log.w(TAG, "play() cache entry is no longer available");
-            transitionToStopped();
-            return;
-        }
+        clearCurrentMediaItem(cacheKey);
+        applyLifecycleState(playing);
         File audioFile = snapshot.file;
-        audioCacheManager.touchAccess(cacheKey);
 
         currentChapterUrl = chapterUrl;
         currentCacheKey = cacheKey;
 
-        player.setMediaItem(MediaItem.fromUri(audioFile.toURI().toString()));
-        player.prepare();
-        player.play();
+        try {
+            audioCacheManager.touchAccess(cacheKey);
+            fireStateChanged(TtsPlaybackState.BUFFERING, chapterUrl);
+            updateNotification();
+            player.setMediaItem(MediaItem.fromUri(audioFile.toURI().toString()));
+            player.prepare();
+            player.play();
+            return true;
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to start verified playback", error);
+            transitionToStopped();
+            return false;
+        }
     }
 
     public void pause() {
@@ -309,7 +446,19 @@ public class TtsPlaybackService extends Service {
         currentChapterUrl = null;
         currentCacheKey = null;
         fireStateChanged(TtsPlaybackState.STOPPED, null);
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        if (preparationRequestId != null) {
+            try {
+                promoteForeground(buildPreparationNotification(preparationRequestId));
+                preparationForegroundRequestId = preparationRequestId;
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to retain foreground playback preparation", error);
+                cancelPlaybackPreparation(preparationRequestId);
+            }
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            serviceStarted = false;
+            stopSelf();
+        }
         return true;
     }
 
@@ -424,20 +573,86 @@ public class TtsPlaybackService extends Service {
     // ---- Internal ----
 
     private void transitionToStopped() {
+        handler.removeCallbacks(timedSleepRunnable);
+        isSleepTimerEndOfChapter = false;
         clearCurrentMediaItem();
         playbackState = TtsPlaybackState.STOPPED;
         currentChapterUrl = null;
         currentCacheKey = null;
+        nextChapterCandidate = null;
         handler.removeCallbacks(progressUpdateRunnable);
         fireStateChanged(TtsPlaybackState.STOPPED, null);
+        applyLifecycleState(PlaybackServiceLifecycle.afterTerminalPlayback(lifecycleState()));
+        preparationForegroundRequestId = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
 
+    private PlaybackServiceLifecycle.State lifecycleState() {
+        boolean cachedNextChapter = nextChapterCandidate != null
+                && audioCacheManager != null
+                && audioCacheManager.isCurrent(nextChapterCandidate.cacheSnapshot);
+        return new PlaybackServiceLifecycle.State(
+                preparationRequestId,
+                hasActivePlayback(),
+                serviceStarted,
+                cachedNextChapter,
+                latestPreparationRequestId);
+    }
+
+    private boolean hasActivePlayback() {
+        return playbackState != TtsPlaybackState.STOPPED || currentCacheKey != null;
+    }
+
+    private void applyLifecycleState(PlaybackServiceLifecycle.State state) {
+        preparationRequestId = state.getPreparationId();
+        serviceStarted = state.getStarted();
+        latestPreparationRequestId = state.getLatestRequestId();
+    }
+
+    private Notification buildPreparationNotification(long requestId) {
+        Intent dismissedIntent = new Intent(this, TtsPlaybackService.class)
+                .setAction(ACTION_PREPARATION_DISMISSED)
+                .putExtra(EXTRA_PREPARATION_ID, requestId);
+        int requestCode = (int) (requestId ^ (requestId >>> 32));
+        PendingIntent dismissedPendingIntent = PendingIntent.getService(
+                this,
+                requestCode,
+                dismissedIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+                .setContentTitle("Preparing audio")
+                .setContentText("Checking cached audio or preparing the selected chapter")
+                .setProgress(0, 0, true)
+                .setDeleteIntent(dismissedPendingIntent)
+                .setOngoing(false)
+                .setOnlyAlertOnce(true)
+                .build();
+    }
+
+    private void promoteForeground(Notification notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
     private void clearCurrentMediaItem() {
+        clearPlayerMediaItems();
+        if (audioCacheManager != null) audioCacheManager.clearLoadedKey(currentCacheKey);
+    }
+
+    private void clearCurrentMediaItem(String preserveLoadedKey) {
         String loadedKey = currentCacheKey;
         clearPlayerMediaItems();
-        if (audioCacheManager != null) audioCacheManager.clearLoadedKey(loadedKey);
+        if (audioCacheManager != null && loadedKey != null
+                && !loadedKey.equals(preserveLoadedKey)) {
+            audioCacheManager.clearLoadedKey(loadedKey);
+        }
     }
 
     private void clearPlayerMediaItems() {
@@ -662,13 +877,8 @@ public class TtsPlaybackService extends Service {
         }
 
         Notification notification = builder.build();
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
-        }
+        promoteForeground(notification);
+        preparationForegroundRequestId = null;
     }
 
     private void createNotificationChannel() {

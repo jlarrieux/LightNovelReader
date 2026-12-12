@@ -12,6 +12,7 @@ Light Novel Reader is an Android app that extracts clean text from light novel w
 - **Web Parser Integration**: Extract clean text from multiple light novel websites
 - **Text-to-Speech Support**: Built-in TTS engine for hands-free reading
 - **Play readiness**: Cached S1-mini audio is revalidated before playback. Unchanged audio plays from cache without downloading a body; changed audio replaces the cache only after verification. If the server is unavailable, the cached file remains playable. A cache miss keeps the existing "not ready yet" behavior; Play never submits chapter text for synthesis.
+- **Playback after leaving Reader**: Selecting the in-app provider starts and foregrounds a cancellable preparation notification before cache checks or downloads. Active playback and its accepted cached next chapter stay in the started service after Reader unbinds, until a normal stop, end, error, notification dismissal, or sleep timer. No `onTaskRemoved()` policy is added; after swiping the app from recents, the started session is intended to continue under the same service lifetime, subject to Android termination. Device and emulator service-lifetime behavior remains unverified because this change uses JVM tests only. Rebinding restores the playback state; the time display may briefly show `0:00 / --:--` until the next progress callback, a separate display issue left unchanged.
 - **Chapter prefetch**: The reader revalidates cached next-chapter audio and downloads a replacement only when its server validator changed and the verified file can be safely committed. Cache misses still download only audio the server has already rendered. Prefetch never queues chapter text or submits synthesis work; legacy queued work is cleared safely while already-submitted jobs can still finish reconciliation.
 - **Cached chapter auto-advance**: At natural audio completion, playback starts at most one next chapter when prefetch confirmed its exact cached audio revision. The reader screen and saved or synced reading position stay on the last chapter loaded by the reader; chapter-end playback does not submit text for synthesis.
 - **30-second audio skips**: Skip backward or forward from the reader, expanded playback notification, lock-screen controls, or headphone and car NEXT/PREVIOUS buttons; NEXT skips forward and PREVIOUS skips backward within the current chapter, without changing chapters
@@ -281,8 +282,8 @@ directory entry.
 Never run this generation command in the normal checkout or leave the
 temporary default-path file there.
 
-The current minimum is 281 executed, non-skipped test cases: the reviewed
-inventory contains 281 `@Test` declarations in 23 Java/Kotlin test files. The
+The current minimum is 291 executed, non-skipped test cases: the reviewed
+inventory contains 291 `@Test` declarations in 24 Java/Kotlin test files. The
 entry script checks both Gradle XML results and that source inventory. When a
 test is added, raise the committed floor to the new reviewed inventory count
 in the same change; never lower it or use exclusions to pass. The root
