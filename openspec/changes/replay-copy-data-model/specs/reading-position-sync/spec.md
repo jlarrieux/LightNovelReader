@@ -18,8 +18,6 @@ as Royal Road and `NovelUrlExtractor.extractNovelBaseUrl()` for every other
 URL. It SHALL use the selected trimmed string unchanged as
 `current_chapter_url` in the existing reading-position sync payload.
 
-<!-- archive-guard:superseded-sentence-v1 {"requirement":"Reading-list bootstrap selects and forwards a valid chapter URL","scenario":null,"sentence":"For each READING novel, `ReadingListBootstrapSync` SHALL select a chapter URL by evaluating `Novel.currentChapter` first and `Novel.url` second.","replacement":"For each canonical READING novel, `ReadingListBootstrapSync` SHALL select a chapter URL by evaluating `Novel.currentChapter` first and `Novel.url` second."} -->
-
 If neither candidate is valid, bootstrap SHALL skip the row before
 URL extraction or sync dispatch, emit one warning for that row containing its
 database row ID and the fixed reason `no-valid-chapter-url`, and omit both
@@ -48,3 +46,7 @@ The never-committed `bulk-reading-list-sync` text differs on this behavior; this
 #### Scenario: Valid currentChapter remains preferred
 - **WHEN** a READING novel has valid absolute HTTP or HTTPS URLs in both `currentChapter` and `url`
 - **THEN** bootstrap selects the trimmed `currentChapter` and uses that same unchanged string for URL extraction and `current_chapter_url`
+
+## REMOVED Requirements
+
+<!-- archive-guard:superseded-sentence-v1 {"requirement":"Reading-list bootstrap selects and forwards a valid chapter URL","scenario":null,"sentence":"For each READING novel, `ReadingListBootstrapSync` SHALL select a chapter URL by evaluating `Novel.currentChapter` first and `Novel.url` second.","replacement":"For each canonical READING novel, `ReadingListBootstrapSync` SHALL select a chapter URL by evaluating `Novel.currentChapter` first and `Novel.url` second."} -->
