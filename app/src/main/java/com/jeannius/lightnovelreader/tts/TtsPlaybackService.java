@@ -515,7 +515,7 @@ public class TtsPlaybackService extends Service {
 
     public void setSleepTimerEndOfChapter() {
         handler.removeCallbacks(timedSleepRunnable);
-        cancelServicePrefetch();
+        clearNextChapterCandidate();
         isSleepTimerEndOfChapter = true;
     }
 

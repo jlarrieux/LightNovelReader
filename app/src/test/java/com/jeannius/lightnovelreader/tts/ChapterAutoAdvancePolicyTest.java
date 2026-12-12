@@ -142,7 +142,7 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     @Test
-    public void serviceKeepsCandidateWhenEndOfChapterSleepTakesPrecedence() throws Exception {
+    public void serviceClearsCandidateWhenEndOfChapterSleepIsSelected() throws Exception {
         ServiceFixture fixture = newServiceFixture();
         fixture.storeAudio("current-key");
         fixture.cacheManager.markLoaded("current-key");
@@ -150,12 +150,15 @@ public class ChapterAutoAdvancePolicyTest {
         setCurrentChapter(fixture.service, "source", "current-key");
         NextChapterCandidate candidate = candidate("source", "next", "next-key", confirmed);
         assertTrue(fixture.service.setNextChapterCandidate(candidate));
-        setField(fixture.service, "isSleepTimerEndOfChapter", true);
+
+        fixture.service.setSleepTimerEndOfChapter();
+
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
 
         completeChapter(fixture.service, true);
 
         assertEquals(TtsPlaybackState.STOPPED, fixture.service.getPlaybackState());
-        assertSame(candidate, getField(fixture.service, "nextChapterCandidate"));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
         assertFalse(fixture.cacheManager.isLoaded("next-key"));
         verify(fixture.player, never()).setMediaItem(any());
     }
