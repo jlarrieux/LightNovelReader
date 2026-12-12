@@ -40,3 +40,12 @@ Replaces the Header row and the headphone line in Open checks.
 | --- | --- | --- |
 | Header | Describes code at base `c38b3a3`. | `git log`: last implementation commit of chg_lightnovelreader_017. |
 | Open checks | Next/previous keys skip 30 s, unit-tested only; car on-screen controls unavailable by design. | `openspec/specs/exoplayer-playback/spec.md`, requirement "MediaSession fixed-skip controls and media-button events"; server2 run `7adf7f4b-a7c8-4272-bdb7-33ccdc7894d6`. |
+
+## Update 2026-12-11, chg_lightnovelreader_018
+
+Replaces the Header row and the tab-switch line in Open checks.
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `5fc05bb`. | `git log`: last implementation commit of chg_lightnovelreader_018. |
+| Open checks | Leaving the reader no longer ends playing audio, unit-tested only. | `openspec/specs/exoplayer-playback/spec.md`, requirement "TtsPlaybackService as foreground bound service". |

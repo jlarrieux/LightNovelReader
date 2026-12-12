@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-11 chg_lightnovelreader_018: playback keeps going after you leave the reader
 - 2026-12-11 chg_lightnovelreader_017: headphone next/previous keys skip 30 seconds
 - 2026-12-11 chg_lightnovelreader_016: the next cached chapter plays when one ends
 - 2026-12-11 chg_lightnovelreader_015: the repo has a status.html page
@@ -19,6 +20,16 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-11 chg_lightnovelreader_018: playback keeps going after you leave the reader
+
+Commits `5fc05bb` and earlier on this change; Akasha `6b125be45eedd0536cf955e0`. Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Cause found by reading source: the reader only bound the service, never started it, so leaving the reader destroyed it. Jean's decision (relayed by the Reading and media Strategist as S18): narrow it so a Play still loading is not cancelled when the reader leaves the screen, audio already playing survives, and a refused background start must not crash. The service is now started and foregrounded when the in-app voice is tapped (a cancellable "Preparing audio" notification until playback starts). The change was rolled back once from Task to Design for this narrowing. A first server2 run failed two existing ChapterAutoAdvancePolicyTest cases (run `34cb4251-cd6b-48f9-acd1-47653e62d038`); the fix is in `5fc05bb`.
+
+Proof of green tests: unit suite 291 of 291 at `5fc05bb` (run `eb5f26b0-3f0d-4399-9d61-d3afab2a610a`); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`). Not tried on a device.
+
+Evidence: `openspec/changes/archive/2026-12-12-keep-playback-after-reader-exit/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_017: headphone next/previous keys skip 30 s)
 
 ## 2026-12-11 chg_lightnovelreader_017: headphone next/previous keys skip 30 seconds
 
