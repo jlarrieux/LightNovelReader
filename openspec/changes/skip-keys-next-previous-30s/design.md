@@ -100,12 +100,22 @@ an inference across the Android for Cars compatibility guidance and the pinned
 Media3 source, and car integrations may differ in how physical buttons are
 routed.
 
-**Overlord ruling needed at the Design gate:** confirm that “car controls” in
-this change means physical controls that arrive as media-button NEXT/PREVIOUS
-key events, with standard Android Auto/AAOS next/previous transport controls
-remaining unavailable. Do not re-enable removed player commands to bridge
-that alternate path; doing so changes which controls are available and
-requires an explicit scope/spec decision.
+**Overlord ruling (2026-12-11):**
+
+> “car controls” in this change means physical controls that reach the service
+> as `KEYCODE_MEDIA_NEXT` / `KEYCODE_MEDIA_PREVIOUS` key events (headphones,
+> Bluetooth, steering-wheel keys). Android Auto/AAOS on-screen next/previous
+> transport controls stay unavailable. Do NOT re-enable any removed player
+> command. Reasons: the Strategist's ruling covers “headphone and car
+> next/previous buttons”; re-enabling `COMMAND_SEEK_TO_NEXT/PREVIOUS` changes
+> what system screens show and is a product decision that is not ours to make
+> here. I will raise the on-screen car path to the Strategist as a separate
+> item.
+
+Accordingly, physical car controls are in scope only when they arrive as the
+specified key events. Android Auto/AAOS on-screen next/previous controls are
+out of scope and remain unavailable and unchanged by this change. The removed
+player commands stay disabled.
 
 ## Spec and verification
 
