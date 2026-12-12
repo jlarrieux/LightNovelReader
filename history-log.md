@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_019: the saved reading position follows auto-play
 - 2026-12-11 chg_lightnovelreader_018: playback keeps going after you leave the reader
 - 2026-12-11 chg_lightnovelreader_017: headphone next/previous keys skip 30 seconds
 - 2026-12-11 chg_lightnovelreader_016: the next cached chapter plays when one ends
@@ -20,6 +21,16 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_019: the saved reading position follows auto-play
+
+Commits `56ebb21`, `a5e316a` and `a8399b9`; Akasha `6b1c1ec2906e3b6f7bd6a325`. Full Talaria with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Jean's decision J30-C (relayed by the Reading and media Strategist, 2026-12-11 09:42 CST): the saved place follows auto-play to the next chapter; the screen does not turn the page. The Strategist also asked that a missing next chapter stop auto-play on the last finished chapter; source reading showed the code never skips ahead (the next chapter comes only from the current page's own next link), and a test now locks that in. The position is written when the next chapter actually starts playing, through a new application-scoped `ReadingPositionRepository` shared with the reader. The first two server2 runs failed: `201b82ab-7165-4092-9dd0-4d68391d15a6` on `56ebb21` (two missing test imports) and `1469fb7f-a127-41e1-b7c5-f1c63013a8ee` on `a5e316a` (two existing source-order tests in `ReaderFragmentIntegrationOrderTest` that the refactor moved); both fixed.
+
+Proof of green tests: unit suite 292 of 292 at `a8399b9` (run `8e501700-fa09-4a22-83a9-fbbc0c4a2ce0`); the instrumented suite has no covering run (`6b139597574c6df5ba49d4a4`). Not tried on a device.
+
+Evidence: `openspec/changes/archive/2026-12-12-reading-position-follows-autoplay/`.
+
+Earlier `Last updated` line of status.md: **Last updated:** 2026-12-11 (chg_lightnovelreader_018: playback keeps going after you leave the reader)
 
 ## 2026-12-11 chg_lightnovelreader_018: playback keeps going after you leave the reader
 

@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-11 (chg_lightnovelreader_018: playback keeps going after you leave the reader)
-**Anchor:** main @ 5fc05bb
+**Last updated:** 2026-12-12 (chg_lightnovelreader_019: the saved reading position follows auto-play)
+**Anchor:** main @ a8399b9
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -13,9 +13,9 @@
 | --- | --- |
 | MVP | `pre_mvp` (declared by Jean) · evidence: Akasha project "LightNovelReader Android: listening and management" `69cc51b276e7c259b1918250` (definition of done), increment "MVP: listen to multi-voice chapters on the Pixel" `6b1224bf82579c0b8b0226c6` · as of 2026-12-03 |
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
-| Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
+| Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-11: 291 of 291, none excluded, commit 5fc05bb, run `eb5f26b0-3f0d-4399-9d61-d3afab2a610a`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-12: 292 of 292, none excluded, commit a8399b9, run `8e501700-fa09-4a22-83a9-fbbc0c4a2ce0`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Saved position follows auto-play (`chg_lightnovelreader_019`, a8399b9, Akasha `6b1c1ec2906e3b6f7bd6a325`, archived as
+`openspec/changes/archive/2026-12-12-reading-position-follows-autoplay/`): when auto-play starts the next cached chapter and it is actually playing, the saved reading position (local records and the server sync) moves to that chapter, with no reader screen alive; a missing or not-ready next chapter stops auto-play on the last chapter that started, never skipping ahead. A failed server sync is logged and dropped once. The screen does not turn the page, so rotating the phone may show the old chapter while the saved place is ahead. Unit-tested on server2 (292 of 292); not tried on a device. Before it:
 
 Leaving the reader (`chg_lightnovelreader_018`, 5fc05bb, Akasha `6b125be45eedd0536cf955e0`, archived as
 `openspec/changes/archive/2026-12-12-keep-playback-after-reader-exit/`): the playback service is started when you tap the in-app voice, so audio that is playing survives the reader's last unbind; a refused background start is logged and shown as retry guidance. Unit-tested on server2 (291 of 291); real Android service lifetime across the final unbind, the notification and the refusal path are not verified on a device. Before it:
@@ -110,9 +113,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
 
 | Order | Task | State |
 | --- | --- | --- |
-| 1 | Saved position follows auto-play `6b1c1ec2906e3b6f7bd6a325` | unblocked |
-| 2 | Document backup and network settings `6b1bce8edff15c102fb69006` | unblocked, low |
-| 3 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
+| 1 | Document backup and network settings `6b1bce8edff15c102fb69006` | unblocked, low |
+| 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
 
 ## Findings and risks
 
@@ -125,10 +127,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
    checksums are verified only in the server2 route, not in laptop or Android Studio builds.
 3. The leave-the-reader fix is unit-tested only. Leaving before the service accepts the play is covered by the new tests, but real Android behaviour (service kept after the last unbind, background-start refusal, the notification) waits for a device build (`6b125be45eedd0536cf955e0`, `6b1224e782579c0b8b0226c9`).
 4. Android Auto and car on-screen next/previous stay unavailable by design (Strategist S17, reversible with "add car skip buttons").
-5. After auto-play the saved and synced position stays on the opened chapter
-   (`6b1c1ec2906e3b6f7bd6a325`).
+5. The saved position now follows auto-play but the screen does not: after rotating the phone the reader may show the old chapter while the saved place is ahead. Unit-tested only; device behaviour is unverified (`6b1224e782579c0b8b0226c9`).
 6. A reader re-created while paused showed `0:00 / --:--` once; not rechecked
-   (`6b125be45eedd0536cf955e0`).
+   (`6b1ce18ea46ab8e979b1cba6`).
 7. Before c957ac8 the reading-list bootstrap could send display text as a position; whether the server
    stored any such row was not checked (noted on `6b148808fe449a8c375125b4`).
 8. Untracked in the working tree (decision and spec reconciliation `6b14df2413b4e577a6d1a5a9`): `openspec/changes/remove-ondemand-fallback/`

@@ -49,3 +49,12 @@ Replaces the Header row and the tab-switch line in Open checks.
 | --- | --- | --- |
 | Header | Describes code at base `5fc05bb`. | `git log`: last implementation commit of chg_lightnovelreader_018. |
 | Open checks | Leaving the reader no longer ends playing audio, unit-tested only. | `openspec/specs/exoplayer-playback/spec.md`, requirement "TtsPlaybackService as foreground bound service". |
+
+## Update 2026-12-12, chg_lightnovelreader_019
+
+Replaces the Header row and the saved-position line in Open checks.
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `a8399b9`. | `git log`: last implementation commit of chg_lightnovelreader_019. |
+| Open checks | The saved position follows auto-play, the screen does not, unit-tested only. | `openspec/specs/exoplayer-playback/spec.md`, requirement "Handoff lifetime and reader-position boundary". |
