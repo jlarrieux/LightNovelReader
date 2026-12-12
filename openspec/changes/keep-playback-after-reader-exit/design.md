@@ -119,6 +119,22 @@ that a service which is neither started nor bound is destroyed. Do not add a
 scenario that invalidates pending Play on `onStop()`; retain the existing
 `onDestroyView()` cleanup boundary.
 
+## Corrections to approved artifacts
+
+Sealed artifact: Proposal/proposal.md
+
+Incorrect statement: Start the service “as playback begins from the visible
+reader playback path.”
+
+Corrected statement: Start and promote the service synchronously when the user
+selects the in-app playback provider, before cache revalidation, download, or a
+delayed service connection. This user-action boundary avoids deferring a
+foreground-service start until asynchronous work may finish after the app
+backgrounds. A cancellable “Preparing audio” notification can appear while
+that work runs; opening the provider picker or choosing the external voice app
+does not start the service. This timing correction preserves the Proposal's
+goal of keeping active playback alive after the reader unbinds.
+
 ## Verification design
 
 Add JVM tests around the real production lifecycle decision seam used by the
