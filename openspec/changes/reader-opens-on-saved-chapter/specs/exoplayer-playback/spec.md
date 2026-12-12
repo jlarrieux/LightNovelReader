@@ -7,7 +7,7 @@ Auto-advance SHALL update service playback and the existing notification chapter
 
 Prefetch, candidate handoff, preparation, or a `play()` request alone SHALL NOT update the saved reading position. A candidate rejected by source or cache-revision checks, a candidate whose playback setup fails or never starts, end-of-chapter sleep, and forward-skip-to-end SHALL NOT move the saved position. If the current chapter has no direct next link, or its directly linked next chapter is missing or not ready, auto-play SHALL stop without skipping ahead; the saved position SHALL remain on the last chapter that actually started playing.
 
-While `ReaderFragment` remains visible, the position update SHALL NOT navigate the reader, replace its loaded chapter URL, change its visible chapter content, or change its in-memory navigation state. The screen may therefore remain on the earlier chapter while the saved position follows playback. On recreation with saved instance state, the fragment SHALL first restore its saved URL, navigation links, and cached chapter text. It SHALL open the saved-position URL through the ordinary content-load path exactly once only when that URL differs from the restored chapter URL, the positive `Novel.id` captured with the restored chapter matches the positive ID resolved for the saved-position URL, and the saved-position row's `lastReadDate` is strictly later than the timestamp captured for the restored chapter. The displayed chapter remains the fallback whenever the saved position is absent or cannot be resolved to a novel row, identity or timestamp metadata is unavailable, the IDs differ, the URLs are equal, or the saved-position timestamp is not later. A fresh launch with an explicit `url` argument SHALL continue to open that requested URL and SHALL NOT reconcile it against the saved position. A selected saved-position URL SHALL be attempted once; if its load fails, returns no content, or cannot complete while offline, the fragment SHALL restore the saved URL, links, novel binding, and cached text without retry. Reconciliation itself SHALL NOT perform a separate position write; a successful ordinary content load SHALL use only its existing position-save path.
+While `ReaderFragment` remains visible, the position update SHALL NOT navigate the reader, replace its loaded chapter URL, change its visible chapter content, or change its in-memory navigation state. The screen may therefore remain on the earlier chapter while the saved position follows playback. When saving instance state for recreation, the fragment SHALL capture the displayed chapter's positive `Novel.id` and its `lastReadDate` when available. On recreation, it SHALL first restore its saved URL, navigation links, and cached chapter text, then bind `currentNovel` and its notes title value from the local database row identified by the captured `Novel.id`. This binding SHALL NOT depend on an exact match for the restored chapter URL, which may be older than the URL now stored on that row, and SHALL remain in place if reconciliation is skipped or its load attempt fails. It SHALL open the saved-position URL through the ordinary content-load path exactly once only when that URL differs from the restored chapter URL, the positive `Novel.id` captured with the restored chapter matches the positive ID resolved for the saved-position URL, and the saved-position row's `lastReadDate` is strictly later than the timestamp captured for the restored chapter. The displayed chapter remains the fallback whenever the saved position is absent or cannot be resolved to a novel row, identity or timestamp metadata is unavailable, the IDs differ, the URLs are equal, or the saved-position timestamp is not later. If the captured ID is absent or its row is missing, the fragment SHALL still restore the saved chapter and cached text without a network request, but SHALL NOT guess a notes binding from its potentially stale URL, title, or host. A fresh launch with an explicit `url` argument SHALL continue to open that requested URL and SHALL NOT reconcile it against the saved position. A selected saved-position URL SHALL be attempted once; if its load fails, returns no content, or cannot complete while offline, the fragment SHALL restore the saved URL, links, the ID-based novel binding when available, and cached text without retry. Reconciliation itself SHALL NOT perform a separate position write; a successful ordinary content load SHALL use only its existing position-save path.
 
 A successful reading-position sync describes the latest chapter that actually started playing; playback progress and the service notification describe the chapter currently playing. The server sync SHALL remain asynchronous and best-effort: a sync failure SHALL be logged and dropped without a retry, new user-facing UI, crash, or playback delay. In that case the local position remains advanced and the server may retain an older position until a later successful sync.
 
@@ -61,11 +61,18 @@ A successful reading-position sync describes the latest chapter that actually st
 #### Scenario: No applicable newer saved position exists
 - **WHEN** a recreated reader has no saved position, the saved-position URL cannot be resolved to a novel row, the identity or timestamp metadata is unavailable, the novel IDs differ, the URLs are equal, or the saved-position timestamp is equal to or older than the restored chapter timestamp
 - **THEN** the fragment keeps the URL, navigation links, and cached text from saved instance state without opening another chapter
+- **AND** it retains the notes binding resolved from the captured `Novel.id` when that row exists, even if the restored chapter URL no longer resolves
+- **AND** if that ID or row is unavailable, it leaves notes unbound and does not infer another novel
 
 #### Scenario: Reconciliation load fails or is offline
 - **WHEN** the recreated reader selects a newer same-novel saved position but its one ordinary content-load attempt fails, returns no content, or cannot complete offline
-- **THEN** the fragment restores the saved-instance URL, navigation links, novel binding, and cached text
+- **THEN** the fragment restores the saved-instance URL, navigation links, cached text, and the database row bound by the captured `Novel.id` when available
 - **AND** it does not retry or perform an additional position write
+
+#### Scenario: Restored chapter URL no longer resolves to its novel row
+- **WHEN** the displayed chapter URL in saved instance state is older than the URL stored in the novel row and the saved state contains that row's positive `Novel.id`
+- **THEN** the recreated reader binds its novel and notes data from the database by the captured ID without requiring the old chapter URL to resolve
+- **AND** that binding remains available when reconciliation is skipped or its one load attempt falls back to the displayed chapter
 
 #### Scenario: Fresh launch honors an explicit chapter URL
 - **WHEN** the reader is launched fresh from the library with an explicit `url` argument
@@ -77,8 +84,10 @@ A successful reading-position sync describes the latest chapter that actually st
 
 ## Corrections to approved artifacts
 
-Sealed artifact: `Design/design.md`.
+### Correction: lifecycle-safety requirement is in scope
 
-Incorrect statement: The Spec phase should modify both the playback reader-position requirement and the fragment lifecycle-safety restoration requirement.
+- **Sealed artifact:** `Proposal/proposal.md`
+- **Incorrect statement:** “Update only the reader-position behavior in the existing `Handoff lifetime and reader-position boundary` requirement.”
+- **Corrected statement:** “Update the reader-position behavior in `Handoff lifetime and reader-position boundary` and add its narrow, explicit restoration exception to `ReaderFragment state persistence across lifecycle transitions` in `fragment-lifecycle-safety`.”
 
-Corrected statement: This delta modifies only the existing `Handoff lifetime and reader-position boundary` requirement, adding the narrowly scoped recreated-reader reconciliation rule while preserving the visible-reader behavior and unrelated clauses.
+The approved `Design/design.md` authorizes this paired delta because the existing lifecycle-safety requirement prohibits restoration network requests. The paired deltas keep the same-novel, strictly-newer saved-position exception consistent at both requirement boundaries.
