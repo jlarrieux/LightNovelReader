@@ -73,7 +73,7 @@ These mappings cover every scenario in the approved `replay-copy-library` and `e
 
 | Scenario | Named test |
 | --- | --- |
-| Copy candidate preserves replay identity | `ChapterPrefetcherTest#chapterPrefetcherPreservesReplayCopyIdentityOnConfirmedCandidate`; `ReaderSessionTest#acceptsOnlyExactCandidateIdentity` |
+| Copy candidate preserves replay identity | `ChapterPrefetcherTest#chapterPrefetcherPreservesReplayCopyIdentityOnConfirmedCandidate`; `ReaderSessionTest#rejectsCopyPrefetchCandidatesAndDelivery` |
 | Reader prefetch and service continuation have separate owners | `ChapterAutoAdvancePolicyTest#serviceStartsOneDirectPrefetchOnlyAfterAcceptedChapterStartsPlaying`; `ReaderFragmentIntegrationOrderTest#readerReleasesOnlyItsQueueLeaseAndInvalidatesPrefetchOnContextChanges` |
 | Service prefetch starts only after actual auto-advanced playback | `ChapterAutoAdvancePolicyTest#serviceStartsOneDirectPrefetchOnlyAfterAcceptedChapterStartsPlaying`; `ChapterAutoAdvancePolicyTest#serviceCommitsStartedCandidateOnceAndContainsPositionWriteFailure` |
 | Direct next chapter is absent or not ready | `ChapterAutoAdvancePolicyTest#serviceStopsAtCurrentChapterWhenDirectNextAudioIsNotReady` |
