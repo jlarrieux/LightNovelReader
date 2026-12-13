@@ -62,25 +62,31 @@ or host string SHALL neither find nor update a replay row.
 - **THEN** it affects no replay row
 
 ### Requirement: Replay-copy rows have independent library position state
-A new replay copy SHALL begin at Chapter 1 with an empty URL position marker,
-empty notes, and no replay previous- or next-chapter links. The empty URL marker
-SHALL mean that the copy is at its initial chapter position; it SHALL NOT be
-loaded as a URL or substituted with the canonical novel's saved chapter by the
-library. A replay copy SHALL have its own row ID, current-chapter label, URL,
-previous- and next-chapter fields, and last-read timestamp. Its data SHALL NOT
-be written into the canonical row.
+A new replay copy SHALL have an empty current URL, no remembered start chapter,
+empty notes, and no replay previous- or next-chapter links. It SHALL NOT be
+presented as being at Chapter 1 before a start chapter has been selected. An
+empty URL SHALL mean that no start chapter has been selected; it SHALL NOT be
+loaded as a URL, resolved by following previous-chapter links, or silently
+substituted by the library with the canonical novel's saved chapter. The library MAY offer the
+canonical novel's saved chapter as a user-selectable starting suggestion. A
+replay copy SHALL have its own row ID, remembered start URL, current-chapter
+label, current URL, previous- and next-chapter fields, and last-read timestamp.
+Its data SHALL NOT be written into the canonical row.
 
-#### Scenario: New copy starts at chapter 1
+#### Scenario: New copy has no selected starting chapter
 - **WHEN** a replay copy is created
-- **THEN** its current-chapter label is `Chapter 1`
-- **AND** its URL position marker is empty
+- **THEN** its current URL is empty and its remembered start URL is null
 - **AND** its replay previous- and next-chapter links are null
+- **AND** the library identifies that no starting chapter has been selected
+  instead of showing Chapter 1 as a resolved position
 
-#### Scenario: Start over resets the copy
-- **WHEN** the user chooses Start over for a replay copy
-- **THEN** only that copy is reset to the Chapter 1 label and empty URL marker
+#### Scenario: Start over resets the copy to its remembered start
+- **WHEN** the user chooses Start over for a replay copy with a remembered start
+- **THEN** only that copy's current URL is reset to its remembered start URL
+- **AND** its current-chapter label is cleared until the next successful load
 - **AND** its replay previous- and next-chapter links are cleared
-- **AND** the canonical row and its position remain unchanged
+- **AND** the remembered start URL, canonical row, and canonical position remain unchanged
+- **AND** no chapter is fetched and no position sync or cloud/Drive backup is started
 
 ### Requirement: Replay copies have limited library actions
 A replay row SHALL appear in the Reading and All library lists regardless of
@@ -115,11 +121,22 @@ Database version 5 SHALL add nullable replay-parent, replay-previous-link, and
 replay-next-link columns and a unique index on the replay-parent ID. The
 replay-parent reference SHALL use `ON DELETE CASCADE`, with foreign-key
 constraints enabled on each database connection. Fresh databases SHALL be
-created with the same columns, reference, and index. The version 4 to 5
-upgrade SHALL preserve every existing row ID and value. For upgrades from
+created with the same columns, reference, and index. The version 4
+to 5 upgrade SHALL preserve every existing row ID and value. For upgrades from
 versions older than 4, the existing version 3 to 4 duplicate-title migration
 SHALL run unchanged before the version 5 additions, retaining its
 most-recent-row selection and lowest-row-ID tie-break behavior.
+
+Database version 6 SHALL add a nullable `replay_start_chapter_url` column to
+the `novels` table and map it to a nullable replay-start property. Fresh
+databases SHALL include the column. The version 5 to 6 upgrade SHALL add the
+column without rebuilding, updating, or deleting any row. It SHALL preserve
+all version 5 columns, values, the replay-parent foreign key, and the unique
+parent index. Existing canonical rows and all of their values SHALL remain
+untouched; existing replay rows SHALL receive a null remembered start and
+therefore require first-open start selection when they have no initialized
+start. Foreign-key enabling and the existing migration order for versions
+older than 5 SHALL remain in force.
 
 #### Scenario: Upgrade an existing version 4 database
 - **WHEN** a version 4 database is upgraded to version 5
@@ -131,16 +148,38 @@ most-recent-row selection and lowest-row-ID tie-break behavior.
 - **THEN** the existing version 3 to 4 duplicate-title migration runs before version 5 additions
 - **AND** it retains the row with the greatest last-read timestamp and the lowest row ID for a tie
 
-### Requirement: A replay copy cannot open before reader support exists
-Before replay-copy reader support is available, tapping a replay row SHALL show
-a message that replay copies cannot yet be opened and SHALL leave the user on
-the Library screen. The tap SHALL NOT navigate to the reader, load ReaderFragment,
-start TTS, or use the canonical reader route.
+#### Scenario: Upgrade a version 5 database
+- **WHEN** a version 5 database is upgraded to version 6
+- **THEN** the nullable remembered-start column is added without changing or removing any row
+- **AND** every existing version 5 column, value, foreign key, and unique parent index remains intact
+- **AND** existing replay rows have no remembered start and require first-open selection
 
-#### Scenario: Tap a replay copy before reader support
-- **WHEN** the user taps a replay row before reader support is available
-- **THEN** the library shows a message that replay copies cannot yet be opened
-- **AND** the reader and playback service are not started
+### Requirement: A replay copy cannot open before reader support exists
+When replay-copy reader support is available, tapping a replay row SHALL open
+that row in a copy session through the existing MainActivity reader navigation.
+The navigation SHALL pass the replay row ID in a dedicated `replay_copy_id`
+Bundle argument; the row ID, not a URL, parsed title, host, or generic saved
+novel ID, SHALL be the copy session identity. Before opening content, the
+reader SHALL resolve the argument to a row with a replay parent. A missing,
+deleted, non-copy, or uninitialized replay row SHALL fail closed, SHALL NOT
+fall back to canonical title or URL lookup, and SHALL return the user to the
+Library with a bounded message. The replay tap SHALL navigate through the
+replay-copy route, SHALL NOT start TTS, and SHALL NOT use the canonical reader
+route. A replay row without a remembered start SHALL
+first use the Library's start-selection flow. The canonical row tap and
+canonical `navigateToReaderWithUrl` route SHALL retain their existing behavior.
+
+#### Scenario: Tap a replay copy with a remembered start
+- **WHEN** the user taps a replay row whose remembered start has been selected
+- **THEN** the Library opens the reader with that replay row's ID
+- **AND** the reader loads the copy row's current URL when non-empty, otherwise its remembered start URL
+- **AND** the reader does not use the canonical reader route
+
+#### Scenario: Replay row cannot be resolved as a copy
+- **WHEN** the reader receives a missing, deleted, non-copy, or uninitialized replay row ID
+- **THEN** the copy session does not open content
+- **AND** it does not fall back to a canonical row selected by URL, title, host, or saved novel ID
+- **AND** the user is returned to the Library with a bounded message
 
 ### Requirement: Replay copies share compatible cached audio
 Replay copies SHALL use the existing chapter URL, chapter text, and voice cache
@@ -150,4 +189,159 @@ audio-cache key or change cached audio behavior.
 #### Scenario: Matching chapter and voice are already cached
 - **WHEN** a replay copy requests audio for a chapter URL, text, and voice that already have cached audio
 - **THEN** it uses the same cached audio identity as the canonical novel
+
+### Requirement: The Library selects and remembers a replay copy's first chapter
+When a replay row has no remembered start, the first attempt to open it SHALL
+show an editable chapter-link prompt in the Library, even if its current URL
+contains a stale value. When the canonical parent row is available and has a
+valid saved chapter URL, the prompt SHALL offer that URL as the initial
+suggestion. The user SHALL be able to accept that suggestion or paste another
+chapter link; if there is no usable canonical URL, the field SHALL be empty.
+Both this prompt and the reader URL field SHALL use the same chapter-link
+validation rule. Invalid input SHALL leave the prompt open with an error, and
+cancelling SHALL leave the user in the Library. The Library SHALL save the
+selected valid URL as the remembered start and current URL by replay row ID
+before navigation. This first-start write SHALL succeed only while the
+remembered start remains null, SHALL clear a stale chapter label and replay
+links, and SHALL not fetch a chapter, sync a position, or start a cloud/Drive
+backup. If another action has already initialized the start, the Library
+SHALL re-read the replay row and use its saved position. The Library SHALL NOT
+crawl previous links or resolve Chapter 1.
+
+#### Scenario: Select the suggested canonical chapter as the replay start
+- **WHEN** the user opens a replay copy with no remembered start and accepts the valid canonical chapter suggestion
+- **THEN** the Library stores that URL as the copy's remembered start and current URL by copy row ID
+- **AND** it clears the copy's stale chapter label and replay links before opening the reader
+- **AND** it does not fetch a chapter, sync a position, or start a cloud/Drive backup
+
+#### Scenario: Paste a different valid chapter link
+- **WHEN** the user enters a valid chapter link in the first-open prompt
+- **THEN** the Library stores the entered URL as the copy's remembered start and current URL
+- **AND** it opens the reader with the copy row ID
+
+#### Scenario: Reject an invalid first-start link or cancel
+- **WHEN** the user enters an invalid chapter link or cancels the first-open prompt
+- **THEN** invalid input leaves the prompt open with an error and changes no row
+- **AND** cancelling leaves the user in the Library without navigating to the reader
+
+#### Scenario: First-start choice races with another initializer
+- **WHEN** a first-start write finds that the copy's remembered start is no longer null
+- **THEN** the Library re-reads and uses the already-saved copy position
+- **AND** it does not replace the remembered start
+
+### Requirement: Start over returns a replay copy to its remembered start
+Start over for a replay copy with a remembered start SHALL set only that copy's
+current URL to its remembered start URL and clear its current-chapter label
+and replay previous- and next-chapter links. It SHALL retain the remembered
+start URL and SHALL NOT change the canonical row or its position. Start over
+SHALL be a local database update: it SHALL make no chapter fetch, position
+sync, or cloud/Drive backup call. If no start has been selected, Start over
+SHALL leave the copy row unchanged and tell the user to open the copy to
+choose its start.
+
+#### Scenario: Start over after selecting a start
+- **WHEN** the user chooses Start over for a replay copy with a remembered start
+- **THEN** the copy returns to that URL and its current-chapter label and replay links are cleared
+- **AND** the remembered start and canonical row remain unchanged
+- **AND** no chapter fetch, position sync, or cloud/Drive backup is started
+
+#### Scenario: Start over before selecting a start
+- **WHEN** the user chooses Start over for a replay copy with no remembered start
+- **THEN** the copy row remains unchanged
+- **AND** the user is told to open the copy to choose its start
+
+### Requirement: Replay reader sessions load and save position by copy row ID
+After resolving `replay_copy_id`, the reader SHALL retain that row ID as the
+copy session identity through content loads, previous- and next-chapter
+navigation, direct chapter-link entry, and view recreation. On a successful
+chapter response containing chapter content, the reader SHALL save the current
+URL, an extracted chapter label when available, last-read timestamp, and
+parsed previous- and next-chapter links through a replay-specific operation
+that requires the copy row ID and a non-null replay parent. If a chapter label
+cannot be extracted, the previous copy label SHALL be retained. Invalid URLs,
+failed requests, and responses without chapter content SHALL NOT replace the
+copy's saved position or replay links. Parsed title, host, and chapter URL
+content SHALL NOT select a row to update. The existing URL field SHALL remain
+the surface for jumping to any valid chapter, and previous/next navigation
+SHALL update only the copy row by ID. No additional chapter-picker screen is
+required.
+
+#### Scenario: Save a chapter loaded in a copy session
+- **WHEN** a chapter response with content is accepted for a replay copy
+- **THEN** the reader saves its URL, last-read timestamp, available chapter label, and parsed previous/next links to that copy row ID
+- **AND** the canonical row is not selected by the parsed title, host, or URL
+
+#### Scenario: Navigate or jump within a copy
+- **WHEN** the user follows a previous/next link or enters a valid chapter URL in the reader
+- **THEN** the loaded chapter and its previous/next links are saved to the same copy row ID
+- **AND** the remembered start URL remains available for Start over
+
+#### Scenario: Reject a load without chapter content
+- **WHEN** a URL is invalid, a request fails, or a response contains no chapter content
+- **THEN** the copy's saved current position, chapter label, timestamp, and replay links remain unchanged
+
+### Requirement: Copy sessions do not read or write app-wide position files
+A copy session SHALL NOT read or write the app-wide `currentLinkFileName`,
+`previousLinkFileName`, `nextLinkFileName`, or `novelMapFileName` files. In
+particular, `loadSavedData` SHALL load the current URL and replay links from the
+copy row; recreated-reader restoration SHALL treat the copy ID as authoritative
+and reconcile against that row's URL and timestamp, never against the global
+current URL or a URL-based row lookup. The reader's position persistence for a
+copy SHALL use only the copy row ID. The reader's rendered-text cache SHALL be
+scoped by copy row ID so copy activity cannot replace or restore the canonical
+session's shared text cache. Canonical reader sessions SHALL retain their
+existing global-file behavior.
+
+#### Scenario: Open a copy while canonical global position files contain data
+- **WHEN** a replay copy is opened or recreated while the app-wide position files contain canonical state
+- **THEN** its current URL, previous/next links, and restoration decision come from its own row and saved reader state
+- **AND** the global position files and canonical rendered-text cache are not read or changed for copy position restoration
+
+### Requirement: Copy position changes do not use canonical sync or backup paths
+A copy session SHALL NEVER call `ReadingPositionRepository.saveReadingPosition`
+or `ReadingPositionSyncClient`. It SHALL NOT update the canonical row or its
+notes, send a server position update, or trigger a cloud/Drive backup for copy
+activity. Its accepted position writes SHALL use the replay-specific database
+operation by copy row ID. This requirement is limited to copy activity and
+does not exclude replay rows from unrelated backup operations.
+
+#### Scenario: Save a copy position
+- **WHEN** an accepted chapter load changes a replay copy's position
+- **THEN** only the replay row is updated
+- **AND** no canonical position repository, server position sync, or cloud/Drive backup is invoked
+
+### Requirement: Copy session notes are empty and cannot update canonical notes
+A replay copy SHALL have empty notes. In a copy session, the Notes UI SHALL
+show a blank disabled field and SHALL hide Save. The reader SHALL NOT perform
+title- or URL-based notes lookup for a copy, and an attempted save SHALL
+perform no database write. No copy-session action SHALL read or write the
+canonical novel's notes. Copy-specific notes are outside this capability.
+
+#### Scenario: Show notes in a copy session
+- **WHEN** the user opens Notes for a replay copy
+- **THEN** the notes field is blank and disabled
+- **AND** Save is hidden and no canonical notes are read or changed
+
+### Requirement: Copy sessions cannot auto-advance through playback candidates
+Before copy content loads, the reader SHALL invalidate fragment-owned
+candidate handoff and prefetch state and SHALL clear any playback-service next
+chapter candidate. If the service is not yet bound, the reader SHALL defer
+copy loading until binding succeeds and the service candidate has been
+cleared. During the copy session, the reader SHALL NOT request or deliver a
+next-chapter candidate, accept a candidate callback, or deliver a pending
+candidate to the playback service. Therefore the service SHALL not accept an
+auto-advance candidate or write an automatically advanced position for copy
+playback in this slice. Manual playback of the loaded chapter SHALL remain
+available and SHALL use the existing shared cache identity of chapter URL,
+chapter text, and voice; no replay-specific audio cache key is introduced.
+
+#### Scenario: Copy starts while a playback candidate exists
+- **WHEN** a replay copy is opened while fragment or playback-service candidate state exists
+- **THEN** copy content loading waits until that candidate state is invalidated and cleared
+- **AND** a late fragment or service prefetch callback cannot install a candidate for the copy
+
+#### Scenario: Play a chapter manually in a copy session
+- **WHEN** the user manually plays the loaded chapter in a replay copy
+- **THEN** playback remains available and uses the same URL, text, and voice cache identity as the canonical session
+- **AND** manual playback does not auto-advance or write a reading position through the playback service
 

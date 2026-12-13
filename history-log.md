@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_026: the reader opens and saves a replay copy (slice B)
 - 2026-12-12 chg_lightnovelreader_024: replay copy data model and library (slice A)
 - 2026-12-12 chg_lightnovelreader_023: auto-play keeps going chapter after chapter (service-owned prefetch)
 - 2026-12-12 increment plan (task 6b1bcfaddff15c102fb6900a)
@@ -27,6 +28,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_026: the reader opens and saves a replay copy (slice B)
+
+Commits `f06aa32` to `60691b8`; Akasha `6b1d770cebaf4ed0511870f6` (slice B of the replay copy, parent `6b1d7704ebaf4ed0511870f4`). Full Talaria with a director (88-B method), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. It is a RELAUNCH: the first change for this slice, `chg_lightnovelreader_025`, was abandoned after its implementation passed review, because the Overlord rewrote two untracked report files that the change's bootstrap baseline tracked by inode and hash, so the required commit-ownership capture refused (`baseline_state_changed`); no supported baseline refresh exists. Its twelve commits were kept on a local branch and re-reviewed phase by phase here under a clean baseline; the reports moved to `/home/jeannius/reports/lightnovelreader/`. Strategist ruling (7:58 PM CST, option 1): the copy's start chapter is chosen on first open and remembered, with no crawl of previous links. Delivered: database version 6 (remembered start), first-open start prompt, copy-id navigation, copy-row position saves, Start over without a network call, copy notes blank and disabled, the service's accepted candidate cleared before a copy loads and no candidate handed over in a copy (no auto-advance until slice C). A server2 run on the retired change found one test-helper bug (a source-text test whose end marker preceded its start marker), fixed in this change before review.
+
+Proof: server2 run `63930782-21f1-41cc-9daf-789eb6fd979a` on `60691b8`: 334 of 334, none excluded. Device behaviour is unverified; phone checks are in T007.
 
 ## 2026-12-12 chg_lightnovelreader_024: replay copy data model and library (slice A)
 

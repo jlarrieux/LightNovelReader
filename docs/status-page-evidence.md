@@ -106,3 +106,10 @@ Replaces the "No increment" lines of the Logging, Observability, Security, Backu
 | --- | --- | --- |
 | Header | Describes code at base `2707380`. | `git log`: last implementation commit of chg_lightnovelreader_024. |
 | Open checks | Replay copies exist in the library but cannot be opened until the reader slice; unit-tested only. | `openspec/specs/replay-copy-library/spec.md`. |
+
+## Update 2026-12-12, chg_lightnovelreader_026
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `60691b8`. | `git log`: last implementation commit of chg_lightnovelreader_026. |
+| Open checks | A replay copy can be opened and read; it saves only to its own row; unit-tested only. | `openspec/specs/replay-copy-library/spec.md`. |

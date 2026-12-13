@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-12 (chg_lightnovelreader_024: replay copy data model and library)
-**Anchor:** main @ 2707380
+**Last updated:** 2026-12-12 (chg_lightnovelreader_026: the reader opens and saves a replay copy)
+**Anchor:** main @ 60691b8
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-12: 315 of 315, none excluded, commit 2707380, run `9a3cbf00-d996-441a-adef-32340593716e`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-12: 334 of 334, none excluded, commit 60691b8, run `63930782-21f1-41cc-9daf-789eb6fd979a`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Replay copy in the reader (`chg_lightnovelreader_026`, Full Talaria, 60691b8, Akasha `6b1d770cebaf4ed0511870f6`, slice B of the replay copy, archived as
+`openspec/changes/archive/2026-12-13-replay-copy-reader-identity/`): a replay copy can now be opened. The first time it is opened, the library asks for the starting chapter (the original novel's current chapter is offered, or paste a link), and the copy remembers it (database version 6); Start over returns to that chapter with no network call. Reading in a copy saves only to the copy's own row: it never uses the shared position files, the server sync, the cloud backup or the original novel's notes, and it clears the playback service's waiting next chapter before loading, so a copy never auto-advances (that is slice C). Unit-tested on server2 (334 of 334); not tried on a device. A first version of this change was retired and relaunched because two untracked report files its baseline tracked were edited (the reports now live outside the repository). Before it:
 
 Replay copy data model (`chg_lightnovelreader_024`, Full Talaria, 2707380, Akasha `6b1d7708ebaf4ed0511870f5`, slice A of the replay copy, archived as
 `openspec/changes/archive/2026-12-13-replay-copy-data-model/`): a library novel can have one replay copy, shown as "<title> (replay)", created from the long-press menu, reset with Start over (back to Chapter 1) and deleted without touching the canonical novel. The database is at version 5 (linked copy row with foreign keys, one copy per novel); title-based lookups and writers never select a copy; the server bootstrap skips copy rows. The copy cannot be opened yet: tapping it says so (the reader learns about copies in slice B). Unit-tested on server2 (315 of 315); not tried on a device. Before it:
@@ -130,9 +133,9 @@ foundation; playback speed picker; reading-list bootstrap sync.
 | --- | --- | --- |
 | 1 | Recheck the 0:00 display after re-creating the reader `6b1ce18ea46ab8e979b1cba6` | blocked by `6b1ba894b8214b1d887422b6` |
 | 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
-| 3 | Replay copy B: the reader opens and saves a copy by id `6b1d770cebaf4ed0511870f6` | unblocked; next |
-| 4 | Replay copies C and D `6b1d770febaf4ed0511870f7`, `6b1d7713ebaf4ed0511870f8` | after B (D can follow A) |
-| 5 | Paused by Jean 2026-12-12 18:53 CST until after D: auto-play restart after a skip `6b1dc9a7b9ffab8c3104b01d` and the queue and progress line (S2) `6b1d6bf85533424b9ee90382` | paused |
+| 3 | Replay copy D: copies are not exported or backed up and are recreated after a restore `6b1d7713ebaf4ed0511870f8` | unblocked; next |
+| 4 | Replay copy C: the playback service carries the copy identity `6b1d770febaf4ed0511870f7` | unblocked |
+| 5 | Paused by Jean 2026-12-12 6:53 PM CST until after D: auto-play restart after a skip `6b1dc9a7b9ffab8c3104b01d` and the queue and progress line (S2) `6b1d6bf85533424b9ee90382` | paused |
 
 ## Findings and risks
 
