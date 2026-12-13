@@ -64,15 +64,15 @@ public final class ReaderSession {
 
     public boolean shouldLoadCopyAfterCandidateClear(boolean serviceBound,
                                                      boolean candidateClearPending) {
-        return replayCopySession;
+        return replayCopySession && serviceBound && !candidateClearPending;
     }
 
     public boolean shouldAcceptPrefetchedCandidate() {
-        return true;
+        return !replayCopySession;
     }
 
     public boolean shouldDeliverPrefetchedCandidate(boolean serviceBound) {
-        return serviceBound;
+        return !replayCopySession && serviceBound;
     }
 
     public boolean shouldSaveCanonicalPosition() {
