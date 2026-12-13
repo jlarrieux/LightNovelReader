@@ -29,3 +29,9 @@ This change implements only the replay data model, library actions, and the boot
 Run no Gradle task, test, emulator, or adb command on this laptop; nothing is compiled here. The Overlord runs the full JVM suite on server2 against the exact implementation head and holds merge on that result. If any test helper is called more than once, use unnamed `TemporaryFolder.newFolder()` or `newFile()` calls rather than reusing a named child.
 
 The only existing test found that reads production source text is `app/src/test/java/com/jeannius/lightnovelreader/fragments/ReaderFragmentIntegrationOrderTest.java`; it reads `ReaderFragment.java` and `fragment_reader.xml`, neither of which is a deliverable in this change.
+
+## Corrections to approved artifacts
+
+- Sealed artifact: Proposal/proposal.md
+- Incorrect statement: "The only JVM test checked that reads Java source text is `ReaderFragmentIntegrationOrderTest`, which reads `ReaderFragment.java`."
+- Corrected statement: "`ReaderFragmentIntegrationOrderTest` reads both `ReaderFragment.java` and `fragment_reader.xml`. Neither file is a deliverable in this change."
