@@ -273,6 +273,8 @@ public class ReaderFragmentIntegrationOrderTest {
                 "private void executePrevious()");
         String previous = methodBody(source, "private void executePrevious()",
                 "private boolean isValidURL(");
+        assertTrue(next.contains("clearCandidateBeforeExplicitNavigation();"));
+        assertTrue(previous.contains("clearCandidateBeforeExplicitNavigation();"));
         assertFalse("chapter navigation must not cancel unrelated client futures",
                 next.contains("cancelAll()") || previous.contains("cancelAll()"));
         String playbackCancellation = methodBody(source,
@@ -310,6 +312,25 @@ public class ReaderFragmentIntegrationOrderTest {
         assertTrue(identity.contains("readerSession = ReaderSession.replayCopy(replayCopyId)"));
         assertFalse(identity.contains("clearServiceCandidateOnBind = true"));
 
+        String contentLoad = methodBody(source,
+                "private void loadNovelContent(@Nullable ReaderRestorationSnapshot restorationFallback)",
+                "private boolean hasChapterContent(");
+        int boundCopyInvalidation = contentLoad.indexOf(
+                "if (replayCopySession && serviceBound) {");
+        int clearAcknowledgementGate = boundCopyInvalidation < 0 ? -1
+                : contentLoad.indexOf("if (!replayCopyCandidateCleared) return;",
+                        boundCopyInvalidation);
+        int loadStart = contentLoad.indexOf("long loadGeneration = chapterHandoff.beginLoad(url);");
+        assertTrue("a bound copy reader clears service-owned candidates before starting a new load",
+                boundCopyInvalidation >= 0 && boundCopyInvalidation < loadStart);
+        assertTrue("copy loading waits for successful service candidate invalidation",
+                clearAcknowledgementGate > boundCopyInvalidation
+                        && clearAcknowledgementGate < loadStart);
+        assertTrue("canonical loads retain their existing independent invalidation path",
+                contentLoad.indexOf(
+                        "if (!replayCopySession) invalidateServicePrefetchForContextChange();")
+                        > loadStart);
+
         String copyUrlEntry = methodBody(source, "private void setupClickListeners()",
                 "private void loadSavedData()");
         assertTrue(copyUrlEntry.contains("if (replayCopySession)"));
@@ -346,6 +367,12 @@ public class ReaderFragmentIntegrationOrderTest {
         String invalidation = methodBody(source,
                 "private void invalidateServicePrefetchForContextChange()",
                 "private void invalidateServicePrefetchForProviderSelection()");
+        int serviceCandidateClear = invalidation.indexOf(
+                "playbackService.clearNextChapterCandidate()");
+        assertTrue(invalidation.indexOf("replayCopyCandidateCleared = false")
+                < serviceCandidateClear);
+        assertTrue(invalidation.indexOf("replayCopyCandidateCleared = true")
+                > serviceCandidateClear);
         assertTrue(invalidation.contains("playbackService.clearNextChapterCandidate()"));
         assertFalse("candidate invalidation must not depend on a different chapter URL",
                 invalidation.contains("equals("));

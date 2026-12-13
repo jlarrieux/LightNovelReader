@@ -825,6 +825,7 @@ public class ReaderFragment extends Fragment {
 
     private void invalidateServicePrefetchForContextChange() {
         if (serviceBound && playbackService != null) {
+            if (replayCopySession) replayCopyCandidateCleared = false;
             try {
                 playbackService.clearNextChapterCandidate();
                 clearServiceCandidateOnBind = false;
@@ -904,6 +905,10 @@ public class ReaderFragment extends Fragment {
             return;
         }
 
+        if (replayCopySession && serviceBound) {
+            invalidateServicePrefetchForContextChange();
+            if (!replayCopyCandidateCleared) return;
+        }
         long loadGeneration = chapterHandoff.beginLoad(url);
         if (prefetcher != null) prefetcher.cancelPrefetch();
         if (currentPlaybackRequestId != 0L) {
