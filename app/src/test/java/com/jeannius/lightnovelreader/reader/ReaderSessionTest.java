@@ -24,11 +24,19 @@ public class ReaderSessionTest {
         ReaderSession copy = ReaderSession.replayCopy(12L);
         ReaderSession canonical = ReaderSession.canonical();
 
-        assertFalse(copy.shouldAcceptPrefetchedCandidate());
-        assertFalse(copy.shouldDeliverPrefetchedCandidate(true));
-        assertFalse(copy.shouldDeliverPrefetchedCandidate(false));
-        assertTrue(canonical.shouldAcceptPrefetchedCandidate());
-        assertTrue(canonical.shouldDeliverPrefetchedCandidate(true));
+        assertTrue(copy.shouldAcceptPrefetchedCandidate(12L));
+        assertFalse(copy.shouldAcceptPrefetchedCandidate(0L));
+        assertFalse(copy.shouldAcceptPrefetchedCandidate(13L));
+        assertTrue(copy.shouldDeliverPrefetchedCandidate(true, 12L, 12L));
+        assertFalse(copy.shouldDeliverPrefetchedCandidate(true, 0L, 12L));
+        assertFalse(copy.shouldDeliverPrefetchedCandidate(true, 13L, 12L));
+        assertFalse(copy.shouldDeliverPrefetchedCandidate(true, 12L, 13L));
+        assertFalse(copy.shouldDeliverPrefetchedCandidate(true, 12L, null));
+        assertFalse(copy.shouldDeliverPrefetchedCandidate(false, 12L, 12L));
+        assertTrue(canonical.shouldAcceptPrefetchedCandidate(0L));
+        assertFalse(canonical.shouldAcceptPrefetchedCandidate(12L));
+        assertTrue(canonical.shouldDeliverPrefetchedCandidate(true, 0L, 0L));
+        assertFalse(canonical.shouldDeliverPrefetchedCandidate(true, 0L, 12L));
     }
 
     @Test
@@ -47,7 +55,7 @@ public class ReaderSessionTest {
     public void manualPlaybackRemainsAvailableWithoutCandidateHandoff() {
         ReaderSession copy = ReaderSession.replayCopy(12L);
 
-        assertFalse(copy.shouldAcceptPrefetchedCandidate());
+        assertFalse(copy.shouldAcceptPrefetchedCandidate(0L));
         assertTrue(copy.shouldStartManualPlayback(true));
         assertFalse(copy.shouldStartManualPlayback(false));
     }

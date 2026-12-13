@@ -298,16 +298,17 @@ public class ReaderFragmentIntegrationOrderTest {
                 "public void onSaveInstanceState(");
         int handoffInvalidation = entry.indexOf("chapterHandoff.invalidate()");
         int fragmentPrefetchCancellation = entry.indexOf("prefetcher.cancelPrefetch()");
-        int serviceCandidateClear = entry.indexOf("invalidateServicePrefetchForContextChange()");
         int binding = entry.indexOf("requestPlaybackServiceBinding()");
         assertTrue(handoffInvalidation >= 0);
         assertTrue(fragmentPrefetchCancellation > handoffInvalidation);
-        assertTrue(serviceCandidateClear > fragmentPrefetchCancellation);
-        assertTrue(binding > serviceCandidateClear);
+        assertFalse("copy entry relies on the identity acknowledgement before loading",
+                entry.contains("invalidateServicePrefetchForContextChange()"));
+        assertTrue(binding > fragmentPrefetchCancellation);
 
         String identity = methodBody(source, "private void resolveReplayCopyIdentity(",
                 "private void loadReplayCopyRow(");
-        assertTrue(identity.contains("clearServiceCandidateOnBind = true"));
+        assertTrue(identity.contains("readerSession = ReaderSession.replayCopy(replayCopyId)"));
+        assertFalse(identity.contains("clearServiceCandidateOnBind = true"));
 
         String copyUrlEntry = methodBody(source, "private void setupClickListeners()",
                 "private void loadSavedData()");
@@ -318,9 +319,15 @@ public class ReaderFragmentIntegrationOrderTest {
         int connectedStart = source.indexOf("public void onServiceConnected(");
         int disconnectedStart = source.indexOf("public void onServiceDisconnected(", connectedStart);
         String connected = source.substring(connectedStart, disconnectedStart);
+        int identityInstall = connected.indexOf("playbackService.bindReaderIdentity(");
         int clearBeforeLoad = connected.indexOf("playbackService.clearNextChapterCandidate()");
         int continueCopy = connected.indexOf("continueReplayCopyAfterCandidateClear()");
-        assertTrue(clearBeforeLoad >= 0 && continueCopy > clearBeforeLoad);
+        assertTrue(identityInstall >= 0
+                && connected.indexOf("readerSession.getReplayCopyId()", identityInstall)
+                > identityInstall);
+        assertTrue("copy load follows identity acknowledgement", continueCopy > identityInstall);
+        assertTrue("an explicit pending context clear precedes copy loading",
+                clearBeforeLoad < 0 || continueCopy > clearBeforeLoad);
 
         String gate = methodBody(source,
                 "private void continueReplayCopyAfterCandidateClear()",
@@ -329,6 +336,12 @@ public class ReaderFragmentIntegrationOrderTest {
         int copyLoadGate = gate.indexOf("readerSession.shouldLoadCopyAfterCandidateClear(");
         int copyLoad = gate.indexOf("loadNovelContent()");
         assertTrue(copyLoadGate >= 0 && copyLoad > copyLoadGate);
+
+        String canonicalEntry = methodBody(source, "public View onCreateView(",
+                "public void onViewCreated(");
+        assertTrue("canonical URL loads remain independent of service binding",
+                canonicalEntry.contains("loadNovelContent()"));
+        assertFalse(canonicalEntry.contains("requestPlaybackServiceBinding()"));
 
         String invalidation = methodBody(source,
                 "private void invalidateServicePrefetchForContextChange()",
@@ -339,11 +352,23 @@ public class ReaderFragmentIntegrationOrderTest {
 
         String service = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java")));
+        String binding = methodBody(service, "public boolean bindReaderIdentity(",
+                "public Long getPlayingReplayCopyId()");
+        assertTrue(binding.contains("if (changed) clearNextChapterCandidate()"));
+        assertTrue(binding.indexOf("clearNextChapterCandidate()")
+                < binding.indexOf("boundReaderReplayCopyId = replayCopyId"));
         String candidateAcceptance = methodBody(service,
-                "public boolean setNextChapterCandidate(",
+                "private boolean acceptNextChapterCandidate(",
+                "private boolean matchesPlaybackIdentity(");
+        assertTrue(candidateAcceptance.contains("audioCacheManager.isCurrent(candidate.cacheSnapshot)"));
+        assertTrue(candidateAcceptance.contains("matchesPlaybackIdentity(candidate, serviceOwned)"));
+        assertTrue(candidateAcceptance.contains(
+                "!currentChapterUrl.equals(candidate.sourceChapterUrl)"));
+        String identityMatch = methodBody(service, "private boolean matchesPlaybackIdentity(",
                 "public void clearNextChapterCandidate(");
-        assertTrue("a service candidate with the same source URL remains acceptable",
-                candidateAcceptance.contains("!currentChapterUrl.equals(candidate.sourceChapterUrl)"));
+        assertTrue(identityMatch.contains("playingReplayCopyId != candidate.replayCopyId"));
+        assertTrue(identityMatch.contains("boundReaderReplayCopyId == candidate.replayCopyId"));
+        assertTrue(identityMatch.contains("return serviceOwned"));
     }
 
     @Test
@@ -383,7 +408,14 @@ public class ReaderFragmentIntegrationOrderTest {
                 "readerSession.shouldSaveCanonicalPosition()");
         int canonicalSave = contentLoad.indexOf(
                 "readingPositionRepository.saveReadingPosition(");
+        int readerPrefetch = contentLoad.indexOf("prefetcher.prefetch(url, nextLink");
+        int copySave = contentLoad.indexOf(
+                "else if (readerSession.shouldSaveCopyPosition(chapterHasContent))");
         assertTrue(canonicalGate >= 0 && canonicalSave > canonicalGate);
+        assertTrue(readerPrefetch >= 0 && canonicalGate > readerPrefetch);
+        assertTrue("copy and canonical reader prefetches carry the session ID",
+                contentLoad.contains("readerSession.getReplayCopyId()"));
+        assertTrue(copySave > canonicalSave);
         assertFalse(source.contains("ReadingPositionSyncClient"));
         assertFalse(source.contains("novelMapFileName"));
         assertTrue(source.contains("readerContentCacheName()"));
@@ -445,11 +477,24 @@ public class ReaderFragmentIntegrationOrderTest {
                 "src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java")));
         assertEquals("the service has one position writer", 1,
                 countOccurrences(service, "repository.saveReadingPosition("));
-        int acceptedCandidate = service.indexOf(
-                "if (candidate.chapterUrl.equals(currentChapterUrl))");
-        int serviceWrite = service.indexOf("onReadingPositionAdvanced(candidate)");
-        assertTrue("the service position write follows its accepted candidate check",
-                acceptedCandidate >= 0 && serviceWrite > acceptedCandidate);
+        String positionWriter = methodBody(service,
+                "protected void onReadingPositionAdvanced(",
+                "protected int saveReplayCopyPosition(");
+        int copyWriter = positionWriter.indexOf("if (candidate.replayCopyId > 0L)");
+        int copySave = positionWriter.indexOf("saveReplayCopyPosition(candidate.replayCopyId");
+        int copyReturn = positionWriter.indexOf("return;", copySave);
+        int canonicalWriter = positionWriter.indexOf("repository.saveReadingPosition(");
+        assertTrue(copyWriter >= 0 && copySave > copyWriter);
+        assertTrue(copyReturn > copySave && canonicalWriter > copyReturn);
+        assertFalse(positionWriter.substring(copyWriter, copyReturn)
+                .contains("repository.saveReadingPosition("));
+        assertTrue(positionWriter.contains("rows == 0"));
+        assertTrue(positionWriter.contains("Replay-copy row is missing; position save skipped"));
+        String copyPersistence = methodBody(service, "protected int saveReplayCopyPosition(",
+                "private void startServicePrefetchAfterAdvance(");
+        assertTrue(copyPersistence.contains("NovelDatabaseHelper.getInstance(appContext)"));
+        assertTrue(copyPersistence.contains("replayCopyId, chapterUrl, chapterLabel"));
+        assertFalse(copyPersistence.contains("repository.saveReadingPosition("));
     }
 
     private static String readReaderSource() throws IOException {

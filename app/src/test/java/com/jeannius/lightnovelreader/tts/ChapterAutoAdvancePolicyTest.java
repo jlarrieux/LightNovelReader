@@ -8,12 +8,14 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -329,6 +331,249 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     @Test
+    public void copyPlaybackRejectsCanonicalCandidateForSameChapterUrl() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "shared-source", "current-key");
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+        NextChapterCandidate canonical = candidate(
+                "shared-source", "shared-next", "next-key", confirmed);
+
+        assertFalse(fixture.service.setNextChapterCandidate(canonical));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+    }
+
+    @Test
+    public void canonicalPlaybackRejectsCopyCandidateForSameChapterUrl() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "shared-source", "current-key");
+        assertTrue(fixture.service.bindReaderIdentity(0L));
+        setField(fixture.service, "playingReplayCopyId", 0L);
+        NextChapterCandidate copy = candidate(
+                "shared-source", "shared-next", "next-key", confirmed, 23L);
+
+        assertFalse(fixture.service.setNextChapterCandidate(copy));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+    }
+
+    @Test
+    public void copyPlaybackRejectsOtherCopyCandidateForSameChapterUrl() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "shared-source", "current-key");
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+        NextChapterCandidate otherCopy = candidate(
+                "shared-source", "shared-next", "next-key", confirmed, 24L);
+
+        assertFalse(fixture.service.setNextChapterCandidate(otherCopy));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+    }
+
+    @Test
+    public void serviceOwnedCandidateIsAcceptedAfterReaderUnbindWhenIdentityMatchesPlayingSession()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "copy-source", "current-key");
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+        ChapterPrefetcher owner = mock(ChapterPrefetcher.class);
+        setField(fixture.service, "servicePrefetcher", owner);
+        fixture.service.onReaderUnbound();
+        NextChapterCandidate candidate = candidate(
+                "copy-source", "copy-next", "next-key", confirmed, 23L);
+
+        assertTrue(fixture.service.setServiceOwnedNextChapterCandidate(candidate));
+        assertSame(candidate, getField(fixture.service, "nextChapterCandidate"));
+        assertSame(owner, getField(fixture.service, "servicePrefetcher"));
+        assertEquals(Boolean.FALSE, getField(fixture.service, "readerIdentityBound"));
+        assertEquals(Long.valueOf(23L), getField(fixture.service, "boundReaderReplayCopyId"));
+        assertEquals(Long.valueOf(23L), fixture.service.getPlayingReplayCopyId());
+    }
+
+    @Test
+    public void serviceOwnedCandidateIsRejectedAfterReaderUnbindWhenInheritedIdentityDiffersFromPlayingSession()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "copy-source", "current-key");
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+        fixture.service.onReaderUnbound();
+        NextChapterCandidate inherited = candidate(
+                "copy-source", "copy-next", "next-key", confirmed, 24L);
+
+        assertFalse(fixture.service.setServiceOwnedNextChapterCandidate(inherited));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+        assertEquals(Long.valueOf(23L), getField(fixture.service, "boundReaderReplayCopyId"));
+        assertEquals(Long.valueOf(23L), fixture.service.getPlayingReplayCopyId());
+    }
+
+    @Test
+    public void openingAnotherIdentityDoesNotRelabelAudioUntilManualPlaybackStarts()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        AudioCacheManager.CacheSnapshot canonicalNext = fixture.storeAudio("canonical-next-key");
+        AudioCacheManager.CacheSnapshot manualAudio = fixture.storeAudio("manual-copy-key");
+        setCurrentChapter(fixture.service, "canonical-chapter", "current-key");
+        ChapterPrefetcher owner = mock(ChapterPrefetcher.class);
+        setField(fixture.service, "servicePrefetcher", owner);
+
+        NextChapterCandidate staleCanonical = candidate(
+                "canonical-chapter", "canonical-next", "canonical-next-key", canonicalNext);
+        assertTrue(fixture.service.setNextChapterCandidate(staleCanonical));
+        setField(fixture.service, "pendingReadingPositionCandidate", staleCanonical);
+
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        assertEquals(Long.valueOf(0L), fixture.service.getPlayingReplayCopyId());
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+        assertNull(getField(fixture.service, "pendingReadingPositionCandidate"));
+        assertTrue(fixture.service.beginPlaybackPreparation(91L));
+
+        String audioUri = manualAudio.file.toURI().toString();
+        Uri parsedUri = mock(Uri.class);
+        try (MockedStatic<Uri> uriParser = mockStatic(Uri.class)) {
+            uriParser.when(() -> Uri.parse(audioUri)).thenReturn(parsedUri);
+            assertTrue(fixture.service.play("copy-chapter", "manual-copy-key", 91L));
+            assertNull(fixture.service.getPlayingReplayCopyId());
+            fixture.service.createPlayerListener().onIsPlayingChanged(true);
+        }
+
+        assertEquals(Long.valueOf(23L), fixture.service.getPlayingReplayCopyId());
+
+        AudioCacheManager.CacheSnapshot copyNext = fixture.storeAudio("copy-next-key");
+        NextChapterCandidate currentCopyCandidate = candidate(
+                "copy-chapter", "copy-next", "copy-next-key", copyNext, 23L);
+        assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
+        setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
+        assertTrue(fixture.service.bindReaderIdentity(24L));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+        assertNull(getField(fixture.service, "pendingReadingPositionCandidate"));
+        assertEquals("changing readers does not relabel current audio", Long.valueOf(23L),
+                fixture.service.getPlayingReplayCopyId());
+
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
+        setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
+        assertTrue(fixture.service.bindReaderIdentity(0L));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+        assertNull(getField(fixture.service, "pendingReadingPositionCandidate"));
+        assertEquals("binding a canonical reader does not relabel current audio",
+                Long.valueOf(23L), fixture.service.getPlayingReplayCopyId());
+        verify(owner, atLeastOnce()).cancelPrefetch();
+    }
+
+    @Test
+    public void copyCandidateSaveUsesReplayRowOnlyAndZeroRowsDoNotFallBack() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "copy-source", "current-key");
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+        NextChapterCandidate candidate = candidate(
+                "copy-source", "copy-next", "next-key", confirmed, 23L);
+        doReturn(0).when(fixture.service).saveReplayCopyPosition(
+                eq(23L), eq("copy-next"), eq("Chapter 2"), anyLong(),
+                eq("previous"), eq("following"));
+        assertTrue(fixture.service.setNextChapterCandidate(candidate));
+
+        completeChapter(fixture.service, true);
+        verify(fixture.service, never()).saveReplayCopyPosition(
+                anyLong(), any(), any(), anyLong(), any(), any());
+        fixture.service.createPlayerListener().onIsPlayingChanged(true);
+
+        verify(fixture.service).saveReplayCopyPosition(
+                eq(23L), eq("copy-next"), eq("Chapter 2"), anyLong(),
+                eq("previous"), eq("following"));
+        verify(fixture.positionRepository, never()).saveReadingPosition(
+                any(), any(), any(), any(), any());
+    }
+
+    @Test
+    public void canonicalCandidateStillSavesThroughReadingPositionRepository() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("current-key");
+        AudioCacheManager.CacheSnapshot confirmed = fixture.storeAudio("next-key");
+        setCurrentChapter(fixture.service, "source", "current-key");
+        NextChapterCandidate candidate = candidate("source", "next", "next-key", confirmed);
+        assertTrue(fixture.service.setNextChapterCandidate(candidate));
+
+        completeChapter(fixture.service, true);
+        verify(fixture.positionRepository, never()).saveReadingPosition(
+                any(), any(), any(), any(), any());
+        fixture.service.createPlayerListener().onIsPlayingChanged(true);
+
+        verify(fixture.positionRepository).saveReadingPosition(
+                "next", "Parsed chapter", "previous", "following", null);
+        verify(fixture.service, never()).saveReplayCopyPosition(
+                anyLong(), any(), any(), anyLong(), any(), any());
+    }
+
+    @Test
+    public void serviceOwnedPrefetchCarriesCopyIdentityToNextCandidate() throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        fixture.storeAudio("copy-current-key");
+        AudioCacheManager.CacheSnapshot playingSnapshot = fixture.storeAudio("copy-next-key");
+        AudioCacheManager.CacheSnapshot followingSnapshot = fixture.storeAudio("following-key");
+        setCurrentChapter(fixture.service, "copy-next", "copy-next-key");
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+
+        Context appContext = mock(Context.class);
+        doReturn(appContext).when(fixture.service).getApplicationContext();
+        ChapterPrefetcher owner = mock(ChapterPrefetcher.class);
+        setField(fixture.service, "servicePrefetcher", owner);
+        Handler handler = (Handler) getField(fixture.service, "handler");
+        doAnswer(invocation -> {
+            ((Runnable) invocation.getArgument(0)).run();
+            return true;
+        }).when(handler).post(any(Runnable.class));
+        NovelDatabaseHelper database = mock(NovelDatabaseHelper.class);
+        Novel novel = mock(Novel.class);
+        when(novel.getTitle()).thenReturn("Stored novel");
+        Set<String> synonyms = Collections.singleton("saved-synonym");
+        Set<String> blocklist = Collections.singleton("saved-block");
+        NextChapterCandidate playingCandidate = candidate(
+                "copy-source", "copy-next", "copy-next-key", playingSnapshot, 23L);
+
+        try (MockedStatic<NovelDatabaseHelper> databases =
+                     mockStatic(NovelDatabaseHelper.class);
+             MockedStatic<SaverLoaderUtils> preferenceFiles =
+                     mockStatic(SaverLoaderUtils.class)) {
+            databases.when(() -> NovelDatabaseHelper.getInstance(appContext))
+                    .thenReturn(database);
+            when(database.getNovelByUrl("copy-next")).thenReturn(novel);
+            preferenceFiles.when(() -> SaverLoaderUtils.loadSetFromLocal(
+                    "freeWebNovelSynonyms", appContext)).thenReturn(synonyms);
+            preferenceFiles.when(() -> SaverLoaderUtils.loadSetFromLocal(
+                    "blockedStrings", appContext)).thenReturn(blocklist);
+
+            Method method = TtsPlaybackService.class.getDeclaredMethod(
+                    "startServicePrefetchAfterAdvance", NextChapterCandidate.class);
+            method.setAccessible(true);
+            method.invoke(fixture.service, playingCandidate);
+
+            ArgumentCaptor<Consumer> callback = ArgumentCaptor.forClass(Consumer.class);
+            verify(owner).prefetch(eq("copy-next"), eq("following"), eq("Stored novel"),
+                    eq(synonyms), eq(blocklist), eq(23L), callback.capture());
+            NextChapterCandidate nextCandidate = candidate(
+                    "copy-next", "following", "following-key", followingSnapshot, 23L);
+            callback.getValue().accept(nextCandidate);
+            assertSame(nextCandidate, getField(fixture.service, "nextChapterCandidate"));
+            assertEquals(23L, nextCandidate.replayCopyId);
+        }
+    }
+
+    @Test
     public void serviceStartsOneDirectPrefetchOnlyAfterAcceptedChapterStartsPlaying()
             throws Exception {
         ServiceFixture fixture = newServiceFixture();
@@ -373,19 +618,19 @@ public class ChapterAutoAdvancePolicyTest {
 
             completeChapter(fixture.service, true);
             verify(owner, never()).prefetch(eq("next"), eq("following"),
-                    eq("Stored novel"), eq(synonyms), eq(blocklist), any());
+                    eq("Stored novel"), eq(synonyms), eq(blocklist), eq(0L), any());
 
             Player.Listener listener = fixture.service.createPlayerListener();
             listener.onIsPlayingChanged(true);
             verify(owner).prefetch(eq("next"), eq("following"), eq("Stored novel"),
-                    eq(synonyms), eq(blocklist), any());
+                    eq(synonyms), eq(blocklist), eq(0L), any());
 
             AudioCacheManager.CacheSnapshot nextSnapshot = fixture.storeAudio("following-key");
             NextChapterCandidate prefetched = candidate(
                     "next", "following", "following-key", nextSnapshot);
             ArgumentCaptor<Consumer> callback = ArgumentCaptor.forClass(Consumer.class);
             verify(owner).prefetch(eq("next"), eq("following"), eq("Stored novel"),
-                    eq(synonyms), eq(blocklist), callback.capture());
+                    eq(synonyms), eq(blocklist), eq(0L), callback.capture());
             callback.getValue().accept(prefetched);
             assertSame(prefetched, getField(fixture.service, "nextChapterCandidate"));
             assertTrue(fixture.cacheManager.isCurrent(prefetched.cacheSnapshot));
@@ -393,11 +638,11 @@ public class ChapterAutoAdvancePolicyTest {
             fixture.service.clearNextChapterCandidate();
             assertNull(getField(fixture.service, "nextChapterCandidate"));
             callback.getValue().accept(prefetched);
-            verify(fixture.service, times(1)).setNextChapterCandidate(prefetched);
+            verify(fixture.service, times(1)).setServiceOwnedNextChapterCandidate(prefetched);
 
             fixture.service.stop();
             callback.getValue().accept(prefetched);
-            verify(fixture.service, times(1)).setNextChapterCandidate(prefetched);
+            verify(fixture.service, times(1)).setServiceOwnedNextChapterCandidate(prefetched);
             verify(owner).shutdown();
         }
 
@@ -533,6 +778,8 @@ public class ChapterAutoAdvancePolicyTest {
         ReadingPositionRepository positionRepository = mock(ReadingPositionRepository.class);
         setField(service, "readingPositionRepository", positionRepository);
         service.setAudioCacheManager(cacheManager);
+        assertTrue(service.bindReaderIdentity(0L));
+        setField(service, "playingReplayCopyId", 0L);
         doNothing().when(service).updateNotification();
         doNothing().when(service).stopForeground(anyInt());
         doNothing().when(service).stopSelf();
@@ -555,6 +802,14 @@ public class ChapterAutoAdvancePolicyTest {
         return new NextChapterCandidate(sourceUrl, chapterUrl, cacheKey, snapshot,
                 "Parsed chapter", "Chapter 2", "previous", "following",
                 "Novel title", "Chapter 2");
+    }
+
+    private NextChapterCandidate candidate(String sourceUrl, String chapterUrl, String cacheKey,
+                                           AudioCacheManager.CacheSnapshot snapshot,
+                                           long replayCopyId) {
+        return new NextChapterCandidate(sourceUrl, chapterUrl, cacheKey, snapshot,
+                "Novel Chapter 2", "Chapter 2", "previous", "following",
+                "Novel title", "Chapter 2", replayCopyId);
     }
 
     private void setCurrentChapter(TtsPlaybackService service, String url, String cacheKey)

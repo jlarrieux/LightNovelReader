@@ -68,7 +68,8 @@ public class BackupRestoreDocumentationTest {
     public void readmeStatesInventoryAndSQLiteVerificationBoundary() throws Exception {
         String readme = read(Paths.get("../README.md"));
 
-        assertTrue(readme.contains("357 declared tests in 34 Java/Kotlin test files"));
+        assertTrue(readme.contains("367 declared tests in 34 Java/Kotlin test files"));
+        assertTrue(readme.contains("The server2 JVM suite does not execute the real playback service, the actual SQLite copy-row save, or screen-off listening; only phone checks cover those behaviors, which the Overlord adds to T007."));
         assertTrue(readme.contains("does not execute SQLite snapshot filtering"));
         assertTrue(readme.contains("Android file restore"));
         assertTrue(readme.contains("foreign-key cascade behavior"));

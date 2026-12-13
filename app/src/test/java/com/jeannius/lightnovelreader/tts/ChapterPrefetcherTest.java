@@ -172,6 +172,28 @@ public class ChapterPrefetcherTest {
     }
 
     @Test
+    public void chapterPrefetcherPreservesReplayCopyIdentityOnConfirmedCandidate()
+            throws Exception {
+        String sourceUrl = server.url("/source-copy").toString();
+        String chapterUrl = server.url("/chapter-copy").toString();
+        server.enqueue(chapterResponse("Replay copy chapter text"));
+        server.enqueue(audioResponse("copy-candidate-audio"));
+        AtomicReference<NextChapterCandidate> received = new AtomicReference<>();
+
+        prefetcher.prefetch(sourceUrl, chapterUrl, "Novel title", localhostSynonym(),
+                BLOCKLIST, 731L, received::set);
+        awaitPrefetch();
+
+        NextChapterCandidate candidate = received.get();
+        assertNotNull(candidate);
+        assertEquals(731L, candidate.replayCopyId);
+        assertEquals(sourceUrl, candidate.sourceChapterUrl);
+        assertEquals(chapterUrl, candidate.chapterUrl);
+        assertTrue(cacheManager.isCurrent(candidate.cacheSnapshot));
+        assertEquals(2, server.getRequestCount());
+    }
+
+    @Test
     public void prefetchRevalidatesAlreadyCachedAudio() throws Exception {
         String chapterUrl = server.url("/chapter").toString();
         String html = chapterHtml("Cached chapter text");
