@@ -26,7 +26,7 @@ GRADLE_TRANSFORM_SEED = Path(
 OUTPUT = Path('/tmp/docker-vm-builder-output/app-debug.apk')
 TMP_ROOT = Path('/tmp')
 TMP_BREAKDOWN_INTERVAL_BYTES = 25_000_000
-TMP_CAPACITY_BYTES = 1_073_741_824
+MIN_TMP_CAPACITY_BYTES = 1_073_741_824
 MAX_LOG_TAIL_BYTES = 64 * 1024
 MAX_TMP_BREAKDOWN_ENTRIES = 30
 MAX_TMP_BREAKDOWN_DEPTH = 6
@@ -247,8 +247,14 @@ def main() -> int:
     sampler.start()
     exit_code = 1
     try:
-        if capacity != TMP_CAPACITY_BYTES:
-            raise RuntimeError('runner /tmp capacity differs from 1 GiB')
+        print(
+            'ASSEMBLE_TMP_CAPACITY '
+            f'observed_bytes={capacity} '
+            f'minimum_bytes={MIN_TMP_CAPACITY_BYTES}',
+            flush=True,
+        )
+        if capacity < MIN_TMP_CAPACITY_BYTES:
+            raise RuntimeError('runner /tmp capacity is below 1 GiB minimum')
         if not GRADLE.is_file() or not ANDROID_HOME.is_dir():
             raise RuntimeError('prepared Gradle or SDK input is missing')
         if not DEPENDENCY_CACHE.is_dir() or not AAPT2.is_file():

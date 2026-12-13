@@ -39,9 +39,100 @@ bootstrap = load_script(
 entry = load_script(
     'assemble_debug_entry', SCRIPTS / 'assemble_debug_entry.py',
 )
+test_entry = load_script(
+    'server2_test_entry', SCRIPTS / 'server2_test_entry.py',
+)
 metadata_entry = load_script(
     'assemble_metadata_entry', SCRIPTS / 'assemble_metadata_entry.py',
 )
+
+
+@pytest.mark.parametrize('capacity', [1_073_741_824, 21_474_836_480])
+def test_assemble_entry_accepts_minimum_and_larger_tmp(
+    capacity: int,
+) -> None:
+    output = io.StringIO()
+    with (
+        mock.patch.object(entry, 'tmp_usage', return_value=(capacity, 0)),
+        mock.patch.object(entry, 'tmp_breakdown'),
+        contextlib.redirect_stdout(output),
+    ):
+        # Missing prepared inputs fail after the capacity admission check.
+        assert entry.main() == 1
+
+    captured = output.getvalue()
+    assert (
+        'ASSEMBLE_TMP_CAPACITY '
+        f'observed_bytes={capacity} '
+        f'minimum_bytes={entry.MIN_TMP_CAPACITY_BYTES}'
+    ) in captured
+    assert 'runner /tmp capacity is below' not in captured
+    if capacity == 21_474_836_480:
+        measurement = next(
+            line for line in captured.splitlines()
+            if line.startswith('SERVER2_TMP_MEASUREMENTS=')
+        )
+        assert json.loads(measurement.split('=', 1)[1])[
+            'tmp_capacity_bytes'
+        ] == 21_474_836_480
+
+
+def test_assemble_entry_rejects_tmp_below_minimum_without_gradle() -> None:
+    output = io.StringIO()
+    with (
+        mock.patch.object(
+            entry, 'tmp_usage',
+            return_value=(entry.MIN_TMP_CAPACITY_BYTES - 1, 0),
+        ),
+        mock.patch.object(entry, 'tmp_breakdown'),
+        mock.patch.object(entry, 'run_gradle') as run_gradle,
+        contextlib.redirect_stdout(output),
+    ):
+        assert entry.main() == 1
+
+    captured = output.getvalue()
+    assert 'observed_bytes=1073741823 minimum_bytes=1073741824' in captured
+    assert 'ASSEMBLE_ENTRY result=failed reason=RuntimeError' in captured
+    run_gradle.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ('capacity', 'expected_failure'),
+    [
+        (1_073_741_823, True),
+        (1_073_741_824, False),
+        (21_474_836_480, True),
+    ],
+)
+def test_unit_test_entry_retains_exact_tmp_capacity_gate(
+    capacity: int, expected_failure: bool,
+) -> None:
+    output = io.StringIO()
+    with (
+        mock.patch.object(
+            test_entry, 'tmp_usage', return_value=(capacity, 0),
+        ),
+        mock.patch.object(test_entry, 'require_runner_environment'),
+        mock.patch.object(
+            test_entry, 'count_declared_tests',
+            side_effect=test_entry.ResultGateError('capacity check passed'),
+        ) as count_tests,
+        contextlib.redirect_stdout(output),
+    ):
+        assert test_entry.main() == 1
+
+    captured = output.getvalue()
+    if expected_failure:
+        count_tests.assert_not_called()
+    else:
+        count_tests.assert_called_once()
+    measurement = next(
+        line for line in captured.splitlines()
+        if line.startswith('SERVER2_TMP_MEASUREMENTS=')
+    )
+    assert json.loads(measurement.split('=', 1)[1])[
+        'tmp_capacity_bytes'
+    ] == capacity
 
 
 def test_named_declaration_pair_has_expected_shape() -> None:
@@ -168,7 +259,7 @@ def test_assemble_entry_fails_when_gradle_does_not_create_apk(
         mock.patch.object(entry, 'TMP_ROOT', tmp_path),
         mock.patch.object(
             entry, 'tmp_usage',
-            return_value=(entry.TMP_CAPACITY_BYTES, 0),
+            return_value=(entry.MIN_TMP_CAPACITY_BYTES, 0),
         ),
         mock.patch.object(entry, 'run_gradle', return_value=0),
     ):
@@ -319,7 +410,7 @@ def test_slow_breakdown_does_not_block_tmp_sampling(
     def usage() -> tuple[int, int]:
         nonlocal samples
         samples += 1
-        return entry.TMP_CAPACITY_BYTES, samples
+        return entry.MIN_TMP_CAPACITY_BYTES, samples
 
     def breakdown(_root: Path, label: str) -> None:
         if label == 'near_peak':
@@ -374,7 +465,7 @@ def test_tmp_breakdown_requests_only_at_configured_usage_intervals(
     def usage() -> tuple[int, int]:
         nonlocal samples
         samples += 1
-        return entry.TMP_CAPACITY_BYTES, samples * 1_000_000
+        return entry.MIN_TMP_CAPACITY_BYTES, samples * 1_000_000
 
     def breakdown(_root: Path, label: str) -> None:
         labels.append(label)
