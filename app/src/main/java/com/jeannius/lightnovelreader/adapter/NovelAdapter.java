@@ -67,9 +67,23 @@ public class NovelAdapter extends RecyclerView.Adapter<NovelAdapter.NovelViewHol
             holder.titleTextView.setContentDescription(novel.getTitle());
         }
         
-        // Show chapter info
-        if (novel.getCurrentChapter() != null && !novel.getCurrentChapter().isEmpty()) {
-            holder.chapterTextView.setText(novel.getCurrentChapter());
+        // An uninitialized legacy copy may still contain the slice-A Chapter 1
+        // placeholder. Never present it as a real starting chapter.
+        String chapterLabel = novel.getCurrentChapter();
+        if (novel.isReplayCopy()) {
+            String rememberedStart = novel.getReplayStartChapterUrl();
+            if (rememberedStart == null || rememberedStart.isEmpty()) {
+                chapterLabel = context.getString(R.string.replay_copy_choose_start);
+            } else if (chapterLabel == null || chapterLabel.isEmpty()) {
+                chapterLabel = context.getString(R.string.replay_copy_remembered_start,
+                        rememberedStart);
+            } else {
+                chapterLabel = context.getString(R.string.replay_copy_position_and_start,
+                        chapterLabel, rememberedStart);
+            }
+        }
+        if (chapterLabel != null && !chapterLabel.isEmpty()) {
+            holder.chapterTextView.setText(chapterLabel);
             holder.chapterTextView.setVisibility(View.VISIBLE);
         } else {
             holder.chapterTextView.setVisibility(View.GONE);

@@ -100,6 +100,21 @@ public class MainActivityWithBottomNav extends AppCompatActivity {
         isNavigatingProgrammatically = true;
         bottomNavigationView.setSelectedItemId(R.id.navigation_reader);
     }
+
+    public void navigateToReplayCopy(long replayCopyId) {
+        ReaderFragment readerFragment = new ReaderFragment();
+        Bundle args = new Bundle();
+        args.putLong("replay_copy_id", replayCopyId);
+        readerFragment.setArguments(args);
+
+        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
+        transaction.replace(R.id.fragment_container, readerFragment);
+        transaction.addToBackStack(null);
+        transaction.commit();
+
+        isNavigatingProgrammatically = true;
+        bottomNavigationView.setSelectedItemId(R.id.navigation_reader);
+    }
     
     public void navigateToSettings() {
         bottomNavigationView.setSelectedItemId(R.id.navigation_settings);

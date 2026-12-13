@@ -5,7 +5,9 @@ import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.text.InputType;
 import android.widget.ImageButton;
+import android.widget.EditText;
 import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -22,6 +24,7 @@ import com.jeannius.lightnovelreader.R;
 import com.jeannius.lightnovelreader.adapter.NovelAdapter;
 import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
 import com.jeannius.lightnovelreader.model.Novel;
+import com.jeannius.lightnovelreader.reader.ChapterUrlValidator;
 import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
@@ -136,7 +139,7 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     @Override
     public void onNovelClick(Novel novel) {
         if (novel.isReplayCopy()) {
-            Toast.makeText(getContext(), R.string.replay_copy_unavailable, Toast.LENGTH_LONG).show();
+            openReplayCopy(novel);
             return;
         }
         // Navigate to reader with the novel URL using the proper MainActivity method
@@ -260,9 +263,99 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
         if (dbHelper.resetReplayCopy(replayCopy.getId()) > 0) {
             Toast.makeText(getContext(), R.string.replay_copy_reset, Toast.LENGTH_SHORT).show();
             loadNovels();
-            backupToCloudIfSignedIn();
         } else {
-            Toast.makeText(getContext(), R.string.replay_copy_reset_failed, Toast.LENGTH_SHORT).show();
+            Novel currentCopy = null;
+            try {
+                currentCopy = dbHelper.getReplayCopyById(replayCopy.getId());
+            } catch (RuntimeException ignored) {
+                // Keep the bounded reset failure message if the row cannot be read.
+            }
+            int message = currentCopy != null
+                    && (currentCopy.getReplayStartChapterUrl() == null
+                    || currentCopy.getReplayStartChapterUrl().isEmpty())
+                    ? R.string.replay_copy_choose_start_for_reset
+                    : R.string.replay_copy_reset_failed;
+            Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openReplayCopy(Novel replayCopy) {
+        Novel currentCopy;
+        try {
+            currentCopy = dbHelper.getReplayCopyById(replayCopy.getId());
+        } catch (RuntimeException error) {
+            currentCopy = null;
+        }
+        if (currentCopy == null) {
+            Toast.makeText(getContext(), R.string.replay_copy_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (currentCopy.getReplayStartChapterUrl() == null
+                || currentCopy.getReplayStartChapterUrl().isEmpty()) {
+            showReplayStartPrompt(currentCopy);
+            return;
+        }
+        if (!ChapterUrlValidator.isValid(currentCopy.getReplayStartChapterUrl())) {
+            Toast.makeText(getContext(), R.string.replay_copy_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        navigateToReplayCopy(currentCopy.getId());
+    }
+
+    private void showReplayStartPrompt(Novel replayCopy) {
+        EditText chapterUrlInput = new EditText(requireContext());
+        chapterUrlInput.setSingleLine(true);
+        chapterUrlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        chapterUrlInput.setHint(R.string.replay_copy_start_url_hint);
+
+        if (replayCopy.getReplayOfNovelId() != null) {
+            Novel canonical = dbHelper.getCanonicalNovelById(replayCopy.getReplayOfNovelId());
+            if (canonical != null && ChapterUrlValidator.isValid(canonical.getUrl())) {
+                chapterUrlInput.setText(canonical.getUrl());
+                chapterUrlInput.setSelection(chapterUrlInput.length());
+            }
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.replay_copy_start_prompt_title)
+                .setMessage(R.string.replay_copy_start_prompt_message)
+                .setView(chapterUrlInput)
+                .setPositiveButton(R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    String chapterUrl = chapterUrlInput.getText().toString().trim();
+                    if (!ChapterUrlValidator.isValid(chapterUrl)) {
+                        chapterUrlInput.setError(getString(R.string.replay_copy_invalid_start_url));
+                        return;
+                    }
+
+                    Novel savedCopy;
+                    try {
+                        dbHelper.initializeReplayCopyStart(replayCopy.getId(), chapterUrl);
+                        savedCopy = dbHelper.getReplayCopyById(replayCopy.getId());
+                    } catch (RuntimeException error) {
+                        Toast.makeText(getContext(), R.string.replay_copy_start_failed,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (savedCopy == null || savedCopy.getReplayStartChapterUrl() == null
+                            || savedCopy.getReplayStartChapterUrl().isEmpty()) {
+                        Toast.makeText(getContext(), R.string.replay_copy_start_failed,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    // A competing first open wins; use the URL it committed by copy ID.
+                    dialog.dismiss();
+                    navigateToReplayCopy(savedCopy.getId());
+                }));
+        dialog.show();
+    }
+
+    private void navigateToReplayCopy(long replayCopyId) {
+        if (getActivity() instanceof MainActivityWithBottomNav) {
+            ((MainActivityWithBottomNav) getActivity()).navigateToReplayCopy(replayCopyId);
         }
     }
 
