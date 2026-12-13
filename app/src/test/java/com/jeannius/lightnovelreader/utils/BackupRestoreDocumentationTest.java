@@ -74,7 +74,7 @@ public class BackupRestoreDocumentationTest {
         assertTrue(readme.contains("foreign-key cascade behavior"));
         assertTrue(readme.contains("migration of an old Drive database"));
         assertTrue(readme.contains("Real-device behavior is unverified"));
-        assertTrue(readme.contains("Android backs up the database file"));
+        assertTrue(readme.contains("it backs up the database file"));
         assertTrue(readme.contains("ordinary replay copies"));
         assertTrue(readme.contains("remembered start URL"));
         assertTrue(readme.contains("No custom `BackupAgent` filters database rows"));
