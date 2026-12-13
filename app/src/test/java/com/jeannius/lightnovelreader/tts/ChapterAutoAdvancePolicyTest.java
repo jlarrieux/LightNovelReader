@@ -486,6 +486,33 @@ public class ChapterAutoAdvancePolicyTest {
         assertEquals("binding a canonical reader does not relabel current audio",
                 Long.valueOf(23L), fixture.service.getPlayingReplayCopyId());
         verify(owner, atLeastOnce()).cancelPrefetch();
+
+        ServiceFixture unboundFixture = newServiceFixture();
+        AudioCacheManager.CacheSnapshot unboundManualAudio =
+                unboundFixture.storeAudio("unbound-manual-key");
+        assertNull(getField(unboundFixture.service, "boundReaderReplayCopyId"));
+        assertEquals(Boolean.FALSE, getField(unboundFixture.service, "readerIdentityBound"));
+        assertTrue(unboundFixture.service.beginPlaybackPreparation(92L));
+        String unboundAudioUri = unboundManualAudio.file.toURI().toString();
+        Uri parsedUnboundUri = mock(Uri.class);
+        try (MockedStatic<Uri> uriParser = mockStatic(Uri.class)) {
+            uriParser.when(() -> Uri.parse(unboundAudioUri)).thenReturn(parsedUnboundUri);
+            assertTrue(unboundFixture.service.play("unbound-chapter", "unbound-manual-key",
+                    92L));
+            assertNull(unboundFixture.service.getPlayingReplayCopyId());
+            unboundFixture.service.createPlayerListener().onIsPlayingChanged(true);
+        }
+
+        assertNull(unboundFixture.service.getPlayingReplayCopyId());
+        assertNull(getField(unboundFixture.service, "pendingManualPlaybackReplayCopyId"));
+        assertNull(getField(unboundFixture.service, "boundReaderReplayCopyId"));
+        assertEquals(Boolean.FALSE, getField(unboundFixture.service, "readerIdentityBound"));
+        AudioCacheManager.CacheSnapshot nextUnboundAudio =
+                unboundFixture.storeAudio("unbound-next-key");
+        NextChapterCandidate unboundCandidate = candidate("unbound-chapter", "unbound-next",
+                "unbound-next-key", nextUnboundAudio);
+        assertFalse(unboundFixture.service.setNextChapterCandidate(unboundCandidate));
+        assertNull(getField(unboundFixture.service, "nextChapterCandidate"));
     }
 
     @Test

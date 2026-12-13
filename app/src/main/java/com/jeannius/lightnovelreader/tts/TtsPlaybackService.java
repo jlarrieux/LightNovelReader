@@ -385,11 +385,6 @@ public class TtsPlaybackService extends Service {
     public boolean play(String chapterUrl, String cacheKey, long requestId) {
         PlaybackServiceLifecycle.State current = lifecycleState();
         if (!PlaybackServiceLifecycle.acceptsPreparation(current, requestId)) return false;
-        if (!readerIdentityBound || boundReaderReplayCopyId == null) {
-            Log.w(TAG, "play() refused until a reader identity is installed");
-            cancelPlaybackPreparation(requestId);
-            return false;
-        }
         if (audioCacheManager == null) {
             Log.w(TAG, "play() called but audioCacheManager is null");
             cancelPlaybackPreparation(requestId);
@@ -433,7 +428,7 @@ public class TtsPlaybackService extends Service {
         currentChapterUrl = chapterUrl;
         currentCacheKey = cacheKey;
         playingReplayCopyId = null;
-        pendingManualPlaybackReplayCopyId = boundReaderReplayCopyId;
+        pendingManualPlaybackReplayCopyId = readerIdentityBound ? boundReaderReplayCopyId : null;
         pendingReadingPositionCandidate = null;
 
         try {
