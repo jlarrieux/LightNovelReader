@@ -359,9 +359,10 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             ReplayRowDefaults defaults = newReplayRowDefaults(
                     canonical.getTitle(), canonicalNovelId, System.currentTimeMillis());
             long replayId = db.insertOrThrow(TABLE_NOVELS, null, replayCopyValues(defaults));
+            Novel replayCopy = queryNovelById(db, replayId, false);
             db.setTransactionSuccessful();
             return replayCopyResult(ReplayCopyCreationStatus.CREATED,
-                    queryNovelById(db, replayId, false));
+                    replayCopy);
         } catch (SQLiteConstraintException e) {
             Novel existingCopy = queryReplayCopyForParent(db, canonicalNovelId);
             if (existingCopy != null) {
