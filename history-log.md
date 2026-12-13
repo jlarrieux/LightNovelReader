@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-13 chg_lightnovelreader_028: a replay copy auto-advances (the playback service carries the copy identity) (slice C)
 - 2026-12-13 chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup (slice D)
 - 2026-12-12 chg_lightnovelreader_026: the reader opens and saves a replay copy (slice B)
 - 2026-12-12 chg_lightnovelreader_024: replay copy data model and library (slice A)
@@ -29,6 +30,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-13 chg_lightnovelreader_028: a replay copy auto-advances (the playback service carries the copy identity) (slice C)
+
+Commits `703e3b7` to `daf9bc8` (code `703e3b7`, `4108757`, `5f4bd0a`; test fixes `e1db11d`, `2c46e29`, `4923098`); Akasha `6b1d770febaf4ed0511870f7` (slice C of the replay copy, parent `6b1d7704ebaf4ed0511870f4`). Full Talaria with a director (88-B method), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist ordered it after slice D (2026-12-13 about 2:00 AM CST) with the guard that a copy's auto-advance writes only to the copy. The Design took three rounds because the Overlord, after the reviewer's approval, found: canonical loads read as gated on the service binding; the service identity was the last bound reader, so copy-started audio could be advanced and saved by a canonical reader on the same chapter link (fixed with a separate playing-session identity); and the Design was silent on whether the reader identity survives the reader closing (it must, or the screen-off chain dies). The Implementation took eight rounds: the reviewer found a missing same-copy rebind clear, a missing second identity check after unbind, a copy-session skip of the service invalidation on a new load, and manual playback wrongly refused without an installed identity (all accepted); the Overlord's server2 runs found two test-only mistakes (two duplicate local variable names; a fixture that was not unbound). The implementer watchdog also stalled once at its recovery bound after a handoff; cleared with the existing foreign utility after the Strategist's go (archive fingerprint 9c262a20...), then relaunched.
+
+Proof: server2 run `5ea59666-2627-47ce-a5f5-5be1b326a45d` on `daf9bc8`: 367 of 367, none excluded (earlier runs `e7da4791-e660-4a2b-b352-26ecff34cdca` on `11b3948`: build failed, two test compile errors; `a94a4797-0a2a-4ec9-a103-b2380ca1e022` on `6a3bd14`: 366 of 367). The suite does not run the real service, SQLite or screen-off listening; device behaviour is unverified and the phone checks are in T007.
 
 ## 2026-12-13 chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup (slice D)
 

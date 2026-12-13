@@ -49,7 +49,7 @@
 
 ## Overlord-only ownership closeout
 
-- [ ] Task 10 — On the final tree after the completed-task checkbox commit, run `capture_commit_ownership(repo_root, change_id, known_mixed_paths=())` through the existing library seam, reporting any identified sharing only through `known_mixed_paths`. Publish the exact canonical bytes from `result.record_path` as `evidence/checklist-owned-paths.json`. The implementer performs capture and publication before final review; the Overlord checks this closeout row only when checking it leaves the captured record valid, otherwise it remains unchecked.
+- [x] Task 10 — On the final tree after the completed-task checkbox commit, run `capture_commit_ownership(repo_root, change_id, known_mixed_paths=())` through the existing library seam, reporting any identified sharing only through `known_mixed_paths`. Publish the exact canonical bytes from `result.record_path` as `evidence/checklist-owned-paths.json`. The implementer performs capture and publication before final review; the Overlord checks this closeout row only when checking it leaves the captured record valid, otherwise it remains unchecked.
 
 ## Scenario-to-test map
 
