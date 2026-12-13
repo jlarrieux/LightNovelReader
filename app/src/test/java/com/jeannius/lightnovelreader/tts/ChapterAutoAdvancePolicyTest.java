@@ -488,6 +488,9 @@ public class ChapterAutoAdvancePolicyTest {
         verify(owner, atLeastOnce()).cancelPrefetch();
 
         ServiceFixture unboundFixture = newServiceFixture();
+        setField(unboundFixture.service, "boundReaderReplayCopyId", null);
+        setField(unboundFixture.service, "readerIdentityBound", false);
+        setField(unboundFixture.service, "playingReplayCopyId", null);
         AudioCacheManager.CacheSnapshot unboundManualAudio =
                 unboundFixture.storeAudio("unbound-manual-key");
         assertNull(getField(unboundFixture.service, "boundReaderReplayCopyId"));
