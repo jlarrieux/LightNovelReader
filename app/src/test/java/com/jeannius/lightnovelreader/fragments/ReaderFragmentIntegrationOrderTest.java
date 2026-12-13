@@ -282,6 +282,176 @@ public class ReaderFragmentIntegrationOrderTest {
                 playbackCancellation.contains("cancelPlaybackDownload()"));
     }
 
+    @Test
+    public void copyEntryClearsServiceCandidateBeforeLoading() throws IOException {
+        String source = readReaderSource();
+        String create = methodBody(source, "public void onCreate(@Nullable Bundle savedInstanceState)",
+                "public View onCreateView(");
+        int identityResolution = create.indexOf("resolveReplayCopyIdentity(savedInstanceState)");
+        int repositoryCreation = create.indexOf("ReadingPositionRepository.getInstance(");
+        int backupInitialization = create.indexOf("cloudBackupManager.initializeDriveService(");
+        assertTrue(identityResolution >= 0 && repositoryCreation > identityResolution);
+        assertTrue(backupInitialization > identityResolution);
+        assertTrue(create.contains("if (!replayCopySession)"));
+
+        String entry = methodBody(source, "public void onViewCreated(",
+                "public void onSaveInstanceState(");
+        int handoffInvalidation = entry.indexOf("chapterHandoff.invalidate()");
+        int fragmentPrefetchCancellation = entry.indexOf("prefetcher.cancelPrefetch()");
+        int serviceCandidateClear = entry.indexOf("invalidateServicePrefetchForContextChange()");
+        int binding = entry.indexOf("requestPlaybackServiceBinding()");
+        assertTrue(handoffInvalidation >= 0);
+        assertTrue(fragmentPrefetchCancellation > handoffInvalidation);
+        assertTrue(serviceCandidateClear > fragmentPrefetchCancellation);
+        assertTrue(binding > serviceCandidateClear);
+
+        String identity = methodBody(source, "private void resolveReplayCopyIdentity(",
+                "private void loadReplayCopyRow(");
+        assertTrue(identity.contains("clearServiceCandidateOnBind = true"));
+
+        String copyUrlEntry = methodBody(source, "private void setupClickListeners()",
+                "private void loadSavedData()");
+        assertTrue(copyUrlEntry.contains("if (replayCopySession)"));
+        assertTrue(copyUrlEntry.contains("urlEditText.setOnEditorActionListener("));
+        assertTrue(copyUrlEntry.contains("clearCandidateBeforeExplicitNavigation()"));
+
+        int connectedStart = source.indexOf("public void onServiceConnected(");
+        int disconnectedStart = source.indexOf("public void onServiceDisconnected(", connectedStart);
+        String connected = source.substring(connectedStart, disconnectedStart);
+        int clearBeforeLoad = connected.indexOf("playbackService.clearNextChapterCandidate()");
+        int continueCopy = connected.indexOf("continueReplayCopyAfterCandidateClear()");
+        assertTrue(clearBeforeLoad >= 0 && continueCopy > clearBeforeLoad);
+
+        String gate = methodBody(source,
+                "private void continueReplayCopyAfterCandidateClear()",
+                "private void showReplayCopyError(");
+        assertTrue(gate.contains("readerSession.shouldLoadCopyAfterCandidateClear("));
+        int copyLoadGate = gate.indexOf("readerSession.shouldLoadCopyAfterCandidateClear(");
+        int copyLoad = gate.indexOf("loadNovelContent()");
+        assertTrue(copyLoadGate >= 0 && copyLoad > copyLoadGate);
+
+        String invalidation = methodBody(source,
+                "private void invalidateServicePrefetchForContextChange()",
+                "private void invalidateServicePrefetchForProviderSelection()");
+        assertTrue(invalidation.contains("playbackService.clearNextChapterCandidate()"));
+        assertFalse("candidate invalidation must not depend on a different chapter URL",
+                invalidation.contains("equals("));
+
+        String service = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java")));
+        String candidateAcceptance = methodBody(service,
+                "public boolean setNextChapterCandidate(",
+                "public void clearNextChapterCandidate(");
+        assertTrue("a service candidate with the same source URL remains acceptable",
+                candidateAcceptance.contains("!currentChapterUrl.equals(candidate.sourceChapterUrl)"));
+    }
+
+    @Test
+    public void copySessionDoesNotTouchSharedPositionFiles() throws IOException {
+        String source = readReaderSource();
+        String savedData = methodBody(source, "private void loadSavedData()",
+                "private void resolveReplayCopyIdentity(");
+        int copyBranch = savedData.indexOf("if (replayCopySession)");
+        assertTrue(copyBranch >= 0);
+        assertTrue(savedData.indexOf("loadFromLocal(CURRENT_LINK_FILE_NAME") > copyBranch);
+        assertTrue(savedData.indexOf("loadFromLocal(NEXT_LINK_FILE_NAME") > copyBranch);
+        assertTrue(savedData.indexOf("loadFromLocal(PREVIOUS_LINK_FILE_NAME") > copyBranch);
+
+        String reconciliation = methodBody(source,
+                "private void reconcileSavedPositionIfNewer()",
+                "private ReaderRestorationSnapshot captureRestorationSnapshot()");
+        int copyRestoreGuard = reconciliation.indexOf("if (replayCopySession) return");
+        int sharedCurrentRead = reconciliation.indexOf("loadFromLocal(CURRENT_LINK_FILE_NAME");
+        assertTrue(copyRestoreGuard >= 0 && sharedCurrentRead > copyRestoreGuard);
+
+        String rowRestore = methodBody(source, "private void bindRestoredNovelById(",
+                "private void reconcileSavedPositionIfNewer(");
+        assertTrue(rowRestore.contains("databaseHelper.getReplayCopyById(novelId)"));
+        assertFalse(rowRestore.contains("getNovelByTitle("));
+        assertFalse(rowRestore.contains("getNovelByUrl("));
+
+        String copyRestore = methodBody(source, "private void restoreReplayCopyState(",
+                "private void continueReplayCopyAfterCandidateClear(");
+        assertTrue(copyRestore.contains("STATE_REPLAY_COPY_ID"));
+        assertTrue(copyRestore.contains("readerSession.shouldUseRestoredReplayPosition("));
+        assertTrue(copyRestore.contains("loadReplayCopyRow()"));
+
+        String contentLoad = methodBody(source,
+                "private void loadNovelContent(@Nullable ReaderRestorationSnapshot restorationFallback)",
+                "private boolean hasChapterContent(");
+        int canonicalGate = contentLoad.indexOf(
+                "readerSession.shouldSaveCanonicalPosition()");
+        int canonicalSave = contentLoad.indexOf(
+                "readingPositionRepository.saveReadingPosition(");
+        assertTrue(canonicalGate >= 0 && canonicalSave > canonicalGate);
+        assertFalse(source.contains("ReadingPositionSyncClient"));
+        assertFalse(source.contains("novelMapFileName"));
+        assertTrue(source.contains("readerContentCacheName()"));
+
+        String repository = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/com/jeannius/lightnovelreader/sync/ReadingPositionRepository.java")));
+        assertTrue(repository.contains("currentLinkFileName"));
+        assertTrue(repository.contains("previousLinkFileName"));
+        assertTrue(repository.contains("nextLinkFileName"));
+        assertTrue(repository.contains("novelMapFileName"));
+
+        String notes = methodBody(source, "private void loadNotesForCurrentNovel(",
+                "private void savePersonalNotes(");
+        assertTrue(notes.contains("if (replayCopySession)"));
+        assertTrue(notes.contains("personalNotesEditText.setText(\"\")"));
+        String saveNotes = methodBody(source, "private void savePersonalNotes()",
+                "private void setupPlaybackControls()");
+        int noCopyNotesWrite = saveNotes.indexOf("if (replayCopySession)");
+        int notesWrite = saveNotes.indexOf("databaseHelper.updatePersonalNotes(");
+        assertTrue(noCopyNotesWrite >= 0 && notesWrite > noCopyNotesWrite);
+        String notesUi = methodBody(source, "private void configureCopyNotesUi()",
+                "private String readerContentCacheName()");
+        assertTrue(notesUi.contains("personalNotesEditText.setText(\"\")"));
+        assertTrue(notesUi.contains("personalNotesEditText.setEnabled(false)"));
+        assertTrue(notesUi.contains("saveNotesButton.setVisibility(View.GONE)"));
+
+        String copyError = methodBody(source, "private void showReplayCopyError(",
+                "private void configureCopyNotesUi(");
+        assertTrue(copyError.contains("Toast.makeText("));
+        assertTrue(copyError.contains("getParentFragmentManager().popBackStack()"));
+
+        String library = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/com/jeannius/lightnovelreader/fragments/NovelListFragment.java")));
+        String firstStart = methodBody(library, "private void showReplayStartPrompt(",
+                "private void navigateToReplayCopy(");
+        String startOver = methodBody(library, "private void resetReplayCopy(",
+                "private void openReplayCopy(");
+        assertTrue(firstStart.contains("initializeReplayCopyStart("));
+        assertTrue(firstStart.contains("getReplayCopyById("));
+        assertFalse(firstStart.contains("backupToCloudIfSignedIn("));
+        assertFalse(firstStart.contains("ReadingPositionRepository"));
+        assertFalse(startOver.contains("backupToCloudIfSignedIn("));
+        assertFalse(startOver.contains("ReadingPositionSyncClient"));
+        assertTrue(library.contains("setMenuItemVisible(popup, R.id.action_start_over_replay_copy, true)"));
+
+        String adapter = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/com/jeannius/lightnovelreader/adapter/NovelAdapter.java")));
+        assertTrue(adapter.contains("replay_copy_choose_start"));
+        assertTrue(adapter.contains("replay_copy_remembered_start"));
+        assertTrue(adapter.contains("replay_copy_position_and_start"));
+
+        String mainActivity = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/com/jeannius/lightnovelreader/MainActivityWithBottomNav.java")));
+        String replayRoute = methodBody(mainActivity, "public void navigateToReplayCopy(",
+                "public void navigateToSettings()");
+        assertTrue(replayRoute.contains("args.putLong(\"replay_copy_id\", replayCopyId)"));
+
+        String service = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java")));
+        assertEquals("the service has one position writer", 1,
+                countOccurrences(service, "repository.saveReadingPosition("));
+        int acceptedCandidate = service.indexOf(
+                "if (candidate.chapterUrl.equals(currentChapterUrl))");
+        int serviceWrite = service.indexOf("onReadingPositionAdvanced(candidate)");
+        assertTrue("the service position write follows its accepted candidate check",
+                acceptedCandidate >= 0 && serviceWrite > acceptedCandidate);
+    }
+
     private static String readReaderSource() throws IOException {
         Path sourcePath = Paths.get("src/main/java/com/jeannius/lightnovelreader/fragments/ReaderFragment.java");
         return new String(Files.readAllBytes(sourcePath));
