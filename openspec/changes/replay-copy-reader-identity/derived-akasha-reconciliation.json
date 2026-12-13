@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "change_id": "chg_lightnovelreader_026",
+  "origin": {
+    "reference_state": "present",
+    "task_id": "6b1d770cebaf4ed0511870f6",
+    "closeout_outcome": {"kind": "delivered"}
+  },
+  "destination": {
+    "scope": "project",
+    "project_id": "69cc51b276e7c259b1918250"
+  },
+  "findings": []
+}
