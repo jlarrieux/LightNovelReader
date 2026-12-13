@@ -22,8 +22,10 @@ import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import androidx.annotation.VisibleForTesting;
 
 public class CloudBackupManager {
@@ -37,11 +39,25 @@ public class CloudBackupManager {
     private Context context;
     private Drive driveService;
     private GoogleSignInClient googleSignInClient;
-    private ExecutorService executor;
+    private final Executor executor;
+    private final BackupAdmission backupAdmission;
+    private final SnapshotUploader snapshotUploader;
 
     public interface BackupCallback {
         void onSuccess();
         void onError(String error);
+        void onProgress(String message);
+    }
+
+    interface BackupAdmission {
+        String refusalReason();
+    }
+
+    interface SnapshotUploader {
+        void upload(java.io.File databaseFile, ProgressReporter progressReporter) throws Exception;
+    }
+
+    interface ProgressReporter {
         void onProgress(String message);
     }
 
@@ -54,8 +70,8 @@ public class CloudBackupManager {
 
     @VisibleForTesting
     public static void resetForTesting() {
-        if (instance != null && instance.executor != null) {
-            instance.executor.shutdownNow();
+        if (instance != null && instance.executor instanceof ExecutorService) {
+            ((ExecutorService) instance.executor).shutdownNow();
         }
         instance = null;
     }
@@ -82,9 +98,27 @@ public class CloudBackupManager {
     private CloudBackupManager(Context context) {
         this.context = context;
         this.executor = Executors.newSingleThreadExecutor();
+        this.backupAdmission = () -> {
+            if (!isConfigured()) {
+                return "Google services not properly configured. Please check Google Play Services and app configuration.";
+            }
+            if (driveService == null) {
+                return "Drive service not initialized. Please sign out and sign in again to Google.";
+            }
+            return null;
+        };
+        this.snapshotUploader = this::uploadDatabaseToDrive;
         if (isGooglePlayServicesAvailable()) {
             initializeGoogleSignIn();
         }
+    }
+
+    CloudBackupManager(Executor executor, BackupAdmission backupAdmission,
+            SnapshotUploader snapshotUploader) {
+        this.context = null;
+        this.executor = executor;
+        this.backupAdmission = backupAdmission;
+        this.snapshotUploader = snapshotUploader;
     }
 
     public void backupToCloudIfSignedIn(NovelDatabaseHelper databaseHelper, android.app.Activity activity) {
@@ -212,62 +246,88 @@ public class CloudBackupManager {
         Log.d(TAG, "Drive service initialized successfully for account: " + androidAccount.name);
     }
     
-    public void backupDatabase(java.io.File databaseFile, BackupCallback callback) {
-        if (!isConfigured()) {
-            callback.onError("Google services not properly configured. Please check Google Play Services and app configuration.");
+    public void backupDatabase(ReplayCopyDatabaseSnapshot snapshot, BackupCallback callback) {
+        backupSnapshot(snapshot, callback);
+    }
+
+    void backupSnapshot(ReplayCopySnapshotHandle snapshot, BackupCallback callback) {
+        AtomicBoolean terminalDelivered = new AtomicBoolean();
+        String refusalReason;
+        try {
+            refusalReason = backupAdmission.refusalReason();
+        } catch (RuntimeException error) {
+            finishBackup(snapshot, callback, terminalDelivered,
+                    "Backup admission failed: " + errorMessage(error));
             return;
         }
-        
-        if (driveService == null) {
-            callback.onError("Drive service not initialized. Please sign out and sign in again to Google.");
+        if (refusalReason != null) {
+            finishBackup(snapshot, callback, terminalDelivered, refusalReason);
             return;
         }
-        
-        executor.execute(() -> {
-            try {
-                callback.onProgress("Searching for existing backup...");
-                
-                // Search for existing backup file in app folder
-                FileList result = driveService.files().list()
-                        .setSpaces(APP_FOLDER)
-                        .setQ("name='" + BACKUP_FILENAME + "'")
-                        .execute();
-                
-                List<File> files = result.getFiles();
-                
-                FileContent mediaContent = new FileContent("application/x-sqlite3", databaseFile);
-                
-                File uploadedFile;
-                if (files != null && !files.isEmpty()) {
-                    // Update existing file - don't set parents for updates
-                    callback.onProgress("Updating existing backup...");
-                    String fileId = files.get(0).getId();
-                    
-                    File updateMetadata = new File();
-                    updateMetadata.setName(BACKUP_FILENAME);
-                    // Note: Don't set parents for update operations
-                    
-                    uploadedFile = driveService.files().update(fileId, updateMetadata, mediaContent).execute();
-                    Log.d(TAG, "Updated existing backup file: " + uploadedFile.getId());
-                } else {
-                    // Create new file - parents can only be set during creation
-                    callback.onProgress("Creating new backup...");
-                    
-                    File createMetadata = new File();
-                    createMetadata.setName(BACKUP_FILENAME);
-                    createMetadata.setParents(Collections.singletonList(APP_FOLDER));
-                    
-                    uploadedFile = driveService.files().create(createMetadata, mediaContent).execute();
-                    Log.d(TAG, "Created new backup file: " + uploadedFile.getId());
+
+        try {
+            executor.execute(() -> {
+                String uploadError = null;
+                try {
+                    snapshotUploader.upload(snapshot.databaseFile(), callback::onProgress);
+                } catch (Exception error) {
+                    uploadError = "Backup failed: " + errorMessage(error);
                 }
-                
-                callback.onSuccess();
-                
-            } catch (IOException e) {
-                Log.e(TAG, "Error backing up database", e);
-                callback.onError("Backup failed: " + e.getMessage());
-            }
-        });
+                finishBackup(snapshot, callback, terminalDelivered, uploadError);
+            });
+        } catch (RuntimeException error) {
+            finishBackup(snapshot, callback, terminalDelivered,
+                    "Backup could not be scheduled: " + errorMessage(error));
+        }
+    }
+
+    private void finishBackup(ReplayCopySnapshotHandle snapshot, BackupCallback callback,
+            AtomicBoolean terminalDelivered, String operationError) {
+        if (!terminalDelivered.compareAndSet(false, true)) return;
+        String finalError = operationError;
+        try {
+            snapshot.close();
+        } catch (Exception cleanupError) {
+            String cleanupMessage = "Drive snapshot cleanup failed: " + errorMessage(cleanupError);
+            finalError = finalError == null ? cleanupMessage : finalError + "; " + cleanupMessage;
+        }
+        if (finalError == null) callback.onSuccess();
+        else callback.onError(finalError);
+    }
+
+    private static String errorMessage(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.trim().isEmpty()
+                ? error.getClass().getSimpleName() : message;
+    }
+
+    private void uploadDatabaseToDrive(java.io.File databaseFile,
+            ProgressReporter progressReporter) throws IOException {
+        progressReporter.onProgress("Searching for existing backup...");
+        FileList result = driveService.files().list()
+                .setSpaces(APP_FOLDER)
+                .setQ("name='" + BACKUP_FILENAME + "'")
+                .execute();
+
+        List<File> files = result.getFiles();
+        FileContent mediaContent = new FileContent("application/x-sqlite3", databaseFile);
+        File uploadedFile;
+        if (files != null && !files.isEmpty()) {
+            progressReporter.onProgress("Updating existing backup...");
+            String fileId = files.get(0).getId();
+            File updateMetadata = new File();
+            updateMetadata.setName(BACKUP_FILENAME);
+            uploadedFile = driveService.files().update(fileId, updateMetadata, mediaContent)
+                    .execute();
+            Log.d(TAG, "Updated existing backup file: " + uploadedFile.getId());
+        } else {
+            progressReporter.onProgress("Creating new backup...");
+            File createMetadata = new File();
+            createMetadata.setName(BACKUP_FILENAME);
+            createMetadata.setParents(Collections.singletonList(APP_FOLDER));
+            uploadedFile = driveService.files().create(createMetadata, mediaContent).execute();
+            Log.d(TAG, "Created new backup file: " + uploadedFile.getId());
+        }
     }
     
     public void restoreDatabase(java.io.File destinationFile, BackupCallback callback) {
