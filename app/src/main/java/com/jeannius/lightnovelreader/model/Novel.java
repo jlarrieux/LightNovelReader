@@ -27,6 +27,7 @@ public class Novel {
     private Status status;
     private String personalNotes;
     private Long replayOfNovelId;
+    private String replayStartChapterUrl;
     private String replayPreviousChapterUrl;
     private String replayNextChapterUrl;
     
@@ -122,6 +123,14 @@ public class Novel {
 
     public void setReplayOfNovelId(Long replayOfNovelId) {
         this.replayOfNovelId = replayOfNovelId;
+    }
+
+    public String getReplayStartChapterUrl() {
+        return replayStartChapterUrl;
+    }
+
+    public void setReplayStartChapterUrl(String replayStartChapterUrl) {
+        this.replayStartChapterUrl = replayStartChapterUrl;
     }
 
     public String getReplayPreviousChapterUrl() {

@@ -19,9 +19,11 @@ public class NovelDatabaseHelperReplayCopyTest {
     public void freshSchemaContainsNullableReplayFieldsAndCascadeParent() {
         String tableSql = NovelDatabaseHelper.createTableSql();
 
+        assertEquals(6, NovelDatabaseHelper.databaseVersion());
         assertTrue(tableSql.contains("title TEXT NOT NULL UNIQUE"));
         assertTrue(tableSql.contains(
                 "replay_of_novel_id INTEGER REFERENCES novels(id) ON DELETE CASCADE"));
+        assertTrue(tableSql.contains("replay_start_chapter_url TEXT"));
         assertTrue(tableSql.contains("replay_previous_chapter_url TEXT"));
         assertTrue(tableSql.contains("replay_next_chapter_url TEXT"));
         assertFalse(tableSql.contains("replay_of_novel_id INTEGER NOT NULL"));
@@ -44,6 +46,18 @@ public class NovelDatabaseHelperReplayCopyTest {
                 statements.get(2));
         assertEquals(NovelDatabaseHelper.createReplayParentIndexSql(), statements.get(3));
         assertFalse(statements.get(0).contains("DEFAULT"));
+    }
+
+    @Test
+    public void versionSixMigrationAddsOnlyTheNullableRememberedStartColumn() {
+        List<String> statements = NovelDatabaseHelper.replayVersionSixMigrationSql();
+
+        assertEquals(1, statements.size());
+        assertEquals("ALTER TABLE novels ADD COLUMN replay_start_chapter_url TEXT",
+                statements.get(0));
+        assertFalse(statements.get(0).contains("DEFAULT"));
+        assertFalse(statements.get(0).contains("UPDATE"));
+        assertFalse(statements.get(0).contains("DROP"));
     }
 
     @Test
@@ -76,16 +90,36 @@ public class NovelDatabaseHelperReplayCopyTest {
                 NovelDatabaseHelper.canonicalRowsOnly(null));
         assertEquals("id = ? AND replay_of_novel_id IS NOT NULL",
                 NovelDatabaseHelper.replayCopyRowByIdSelection());
+        assertEquals("id = ? AND replay_of_novel_id IS NOT NULL AND replay_start_chapter_url IS NULL",
+                NovelDatabaseHelper.replayCopyStartSelection());
+        assertEquals("id = ? AND replay_of_novel_id IS NOT NULL AND replay_start_chapter_url IS NOT NULL",
+                NovelDatabaseHelper.replayCopyPositionSelection());
     }
 
     @Test
-    public void newAndResetReplayRowsUseIndependentChapterOneDefaults() {
+    public void resetCopiesRememberedUrlAndClearsOnlyCopyPositionFields() {
+        String reset = NovelDatabaseHelper.replayCopyResetSql();
+
+        assertTrue(reset.contains("SET url = replay_start_chapter_url"));
+        assertTrue(reset.contains("current_chapter = NULL"));
+        assertTrue(reset.contains("replay_previous_chapter_url = NULL"));
+        assertTrue(reset.contains("replay_next_chapter_url = NULL"));
+        assertTrue(reset.endsWith("WHERE " + NovelDatabaseHelper.replayCopyPositionSelection()));
+        assertFalse(reset.contains("title = ?"));
+        assertFalse(reset.contains(", replay_start_chapter_url ="));
+        assertFalse(NovelDatabaseHelper.shouldUpdateReplayChapterLabel(null));
+        assertFalse(NovelDatabaseHelper.shouldUpdateReplayChapterLabel("  "));
+        assertTrue(NovelDatabaseHelper.shouldUpdateReplayChapterLabel("Chapter 9"));
+    }
+
+    @Test
+    public void newReplayRowsWaitForFirstStartSelection() {
         NovelDatabaseHelper.ReplayRowDefaults created =
                 NovelDatabaseHelper.newReplayRowDefaults("Novel", 31L, 100L);
 
         assertEquals("Novel (replay)", created.title);
         assertEquals("", created.url);
-        assertEquals("Chapter 1", created.currentChapter);
+        assertNull(created.currentChapter);
         assertEquals(100L, created.lastReadDate);
         assertEquals(100L, created.dateAdded);
         assertEquals("READING", created.status);
@@ -93,16 +127,6 @@ public class NovelDatabaseHelperReplayCopyTest {
         assertEquals(Long.valueOf(31L), created.replayOfNovelId);
         assertNull(created.previousChapterUrl);
         assertNull(created.nextChapterUrl);
-
-        NovelDatabaseHelper.ReplayRowDefaults reset =
-                NovelDatabaseHelper.resetReplayRowDefaults(200L);
-        assertNull(reset.title);
-        assertEquals("", reset.url);
-        assertEquals("Chapter 1", reset.currentChapter);
-        assertEquals(200L, reset.lastReadDate);
-        assertEquals("READING", reset.status);
-        assertEquals("", reset.personalNotes);
-        assertNull(reset.previousChapterUrl);
-        assertNull(reset.nextChapterUrl);
+        assertNull(created.replayStartChapterUrl);
     }
 }

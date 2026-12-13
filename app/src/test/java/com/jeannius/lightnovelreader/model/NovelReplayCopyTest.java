@@ -15,6 +15,7 @@ public class NovelReplayCopyTest {
 
         assertFalse(novel.isReplayCopy());
         assertNull(novel.getReplayOfNovelId());
+        assertNull(novel.getReplayStartChapterUrl());
         assertNull(novel.getReplayPreviousChapterUrl());
         assertNull(novel.getReplayNextChapterUrl());
     }
@@ -36,5 +37,14 @@ public class NovelReplayCopyTest {
         assertEquals("Chapter 12", novel.getCurrentChapter());
         assertEquals("https://example.test/chapter-11", novel.getReplayPreviousChapterUrl());
         assertEquals("https://example.test/chapter-13", novel.getReplayNextChapterUrl());
+    }
+
+    @Test
+    public void remembersNullableReplayStartChapterUrl() {
+        Novel novel = new Novel("Novel (replay)", "");
+
+        assertNull(novel.getReplayStartChapterUrl());
+        novel.setReplayStartChapterUrl("https://example.com/chapter-4");
+        assertEquals("https://example.com/chapter-4", novel.getReplayStartChapterUrl());
     }
 }
