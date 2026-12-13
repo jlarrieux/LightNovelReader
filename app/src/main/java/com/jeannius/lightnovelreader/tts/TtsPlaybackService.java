@@ -560,7 +560,7 @@ public class TtsPlaybackService extends Service {
         if (replayCopyId < 0L) return false;
         boolean changed = boundReaderReplayCopyId == null
                 || boundReaderReplayCopyId != replayCopyId;
-        if (changed) clearNextChapterCandidate();
+        if (changed || replayCopyId > 0L) clearNextChapterCandidate();
         boundReaderReplayCopyId = replayCopyId;
         readerIdentityBound = true;
         return true;
@@ -599,11 +599,11 @@ public class TtsPlaybackService extends Service {
         if (playingReplayCopyId == null || playingReplayCopyId != candidate.replayCopyId) {
             return false;
         }
-        if (readerIdentityBound) {
-            return boundReaderReplayCopyId != null
-                    && boundReaderReplayCopyId == candidate.replayCopyId;
+        if (boundReaderReplayCopyId == null
+                || boundReaderReplayCopyId != candidate.replayCopyId) {
+            return false;
         }
-        return serviceOwned;
+        return readerIdentityBound || serviceOwned;
     }
 
     public void clearNextChapterCandidate() {

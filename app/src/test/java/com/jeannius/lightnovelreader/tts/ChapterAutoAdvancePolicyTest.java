@@ -413,6 +413,15 @@ public class ChapterAutoAdvancePolicyTest {
 
         assertFalse(fixture.service.setServiceOwnedNextChapterCandidate(inherited));
         assertNull(getField(fixture.service, "nextChapterCandidate"));
+
+        setField(fixture.service, "playingReplayCopyId", 24L);
+        NextChapterCandidate matchesPlayingButNotBoundReader = candidate(
+                "copy-source", "copy-next", "next-key", confirmed, 24L);
+        assertFalse(fixture.service.setServiceOwnedNextChapterCandidate(
+                matchesPlayingButNotBoundReader));
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+
+        setField(fixture.service, "playingReplayCopyId", 23L);
         assertEquals(Long.valueOf(23L), getField(fixture.service, "boundReaderReplayCopyId"));
         assertEquals(Long.valueOf(23L), fixture.service.getPlayingReplayCopyId());
     }
@@ -461,6 +470,14 @@ public class ChapterAutoAdvancePolicyTest {
                 fixture.service.getPlayingReplayCopyId());
 
         assertTrue(fixture.service.bindReaderIdentity(23L));
+        assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
+        setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
+        reset(owner);
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        verify(owner).cancelPrefetch();
+        assertNull(getField(fixture.service, "nextChapterCandidate"));
+        assertNull(getField(fixture.service, "pendingReadingPositionCandidate"));
+
         assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
         setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
         assertTrue(fixture.service.bindReaderIdentity(0L));

@@ -354,7 +354,7 @@ public class ReaderFragmentIntegrationOrderTest {
                 "src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java")));
         String binding = methodBody(service, "public boolean bindReaderIdentity(",
                 "public Long getPlayingReplayCopyId()");
-        assertTrue(binding.contains("if (changed) clearNextChapterCandidate()"));
+        assertTrue(binding.contains("changed || replayCopyId > 0L"));
         assertTrue(binding.indexOf("clearNextChapterCandidate()")
                 < binding.indexOf("boundReaderReplayCopyId = replayCopyId"));
         String candidateAcceptance = methodBody(service,
@@ -367,8 +367,8 @@ public class ReaderFragmentIntegrationOrderTest {
         String identityMatch = methodBody(service, "private boolean matchesPlaybackIdentity(",
                 "public void clearNextChapterCandidate(");
         assertTrue(identityMatch.contains("playingReplayCopyId != candidate.replayCopyId"));
-        assertTrue(identityMatch.contains("boundReaderReplayCopyId == candidate.replayCopyId"));
-        assertTrue(identityMatch.contains("return serviceOwned"));
+        assertTrue(identityMatch.contains("boundReaderReplayCopyId != candidate.replayCopyId"));
+        assertTrue(identityMatch.contains("return readerIdentityBound || serviceOwned"));
     }
 
     @Test
