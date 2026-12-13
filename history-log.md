@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-13 chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB
 - 2026-12-13 chg_lightnovelreader_028: a replay copy auto-advances (the playback service carries the copy identity) (slice C)
 - 2026-12-13 chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup (slice D)
 - 2026-12-12 chg_lightnovelreader_026: the reader opens and saves a replay copy (slice B)
@@ -30,6 +31,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-13 chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB
+
+Commit `7b26706` (closeout follows); Akasha `6b1ec9b16f461d6528e0a1b3`. Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist assigned it (2026-12-13) after janus-99 confirmed that the Janus builder's `/tmp` is a 20 GiB volume, so the exact-1-GiB check in `scripts/assemble_debug_entry.py` raised before Gradle started. The entry now requires at least 1 GiB, prints `ASSEMBLE_TMP_CAPACITY observed_bytes=... minimum_bytes=...`, and records the observed capacity (21474836480 for 20 GiB) in `SERVER2_TMP_MEASUREMENTS`. `scripts/server2_test_entry.py` is byte-identical. Reviewer and director approved the same diff. Python tests (23 passed, one file, laptop wrapper, run by the implementer) cover below, exactly and above 1 GiB for the APK entry and pin the unchanged exact gate of the test entry.
+
+Proof: server2 run `3ebd3fc2-4477-4425-a352-86f26a4bd9a9` on `7b26706`: 367 of 367, none excluded, cleanup complete, disk floor not crossed, `/tmp` peak 838320128. The Python tests are not part of the server2 suite; the Janus build itself has not been re-run.
 
 ## 2026-12-13 chg_lightnovelreader_028: a replay copy auto-advances (the playback service carries the copy identity) (slice C)
 

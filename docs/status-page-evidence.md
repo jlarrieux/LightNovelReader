@@ -127,3 +127,9 @@ Replaces the "No increment" lines of the Logging, Observability, Security, Backu
 | --- | --- | --- |
 | Header | Describes code at base `daf9bc8`. | `git log`: last implementation commit of chg_lightnovelreader_028. |
 | Open checks | A replay copy auto-advances and saves only to its own row; unit-tested only (the tests do not run the service or SQLite). | `openspec/specs/replay-copy-library/spec.md`. |
+
+## Update 2026-12-13, chg_lightnovelreader_029
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `7b26706`. | `git log`: last implementation commit of chg_lightnovelreader_029 (build tooling only; no app change). |

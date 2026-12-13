@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-13 (chg_lightnovelreader_028: the playback service carries the copy identity, so a replay copy auto-advances)
-**Anchor:** main @ daf9bc8
+**Last updated:** 2026-12-13 (chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB)
+**Anchor:** main @ 7b26706
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-13: 367 of 367, none excluded, commit daf9bc8, run `5ea59666-2627-47ce-a5f5-5be1b326a45d`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-13: 367 of 367, none excluded, commit 7b26706, run `3ebd3fc2-4477-4425-a352-86f26a4bd9a9`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,8 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+APK build entry accepts a larger /tmp (`chg_lightnovelreader_029`, Talit hotfix, 7b26706, Akasha `6b1ec9b16f461d6528e0a1b3`): `scripts/assemble_debug_entry.py` used to stop unless `/tmp` was exactly 1 GiB, which the Janus builder (a 20 GiB `/tmp`) is not. It now fails only below 1 GiB, prints `ASSEMBLE_TMP_CAPACITY observed_bytes=... minimum_bytes=...` before the check, and `SERVER2_TMP_MEASUREMENTS` records the observed capacity. The exact check in `scripts/server2_test_entry.py` is unchanged, and tests pin both. This is build tooling; the Janus build of main has not been re-run, so no APK exists yet.
 
 Replay copy keeps playing (`chg_lightnovelreader_028`, Full Talaria, daf9bc8, Akasha `6b1d770febaf4ed0511870f7`, slice C of the replay copy, archived as
 `openspec/changes/archive/2026-12-13-replay-copy-playback-identity/`): a replay copy now auto-advances like the original novel, including with the screen off. Each next-chapter candidate carries the copy's row id (zero means the original novel). The playback service tracks which identity is bound to the reader and which identity started the audio that is playing; it accepts, advances and saves a candidate only when the candidate's identity matches both (a service-made candidate after the reader closes: the playing identity and the retained reader identity). So the same chapter link played in the original and in its copy can never move the other's position. When a chapter of a copy actually starts playing, the position goes only to the copy's own row (never the shared position files, the server, a backup or the original's row); if the copy was deleted meanwhile, the save is a logged no-op and does not fall back to the original. Reopening the same copy, switching between the original and a copy, and loading another chapter inside a copy all clear the service's waiting candidate and prefetch first; closing the reader does not (the screen-off chain survives), and canonical loads are never held for the service. Unit-tested on server2 (367 of 367); the tests do not run the real service, SQLite or screen-off listening: those are covered only by phone checks (T007). Not tried on a device. Before it:
