@@ -135,6 +135,10 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     
     @Override
     public void onNovelClick(Novel novel) {
+        if (novel.isReplayCopy()) {
+            Toast.makeText(getContext(), R.string.replay_copy_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
         // Navigate to reader with the novel URL using the proper MainActivity method
         if (getActivity() instanceof MainActivityWithBottomNav) {
             ((MainActivityWithBottomNav) getActivity()).navigateToReaderWithUrl(novel.getUrl());
@@ -149,30 +153,55 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     private void showPopupMenu(Novel novel, View anchor) {
         PopupMenu popup = new PopupMenu(getContext(), anchor);
         popup.getMenuInflater().inflate(R.menu.menu_novel_actions, popup.getMenu());
+
+        if (novel.isReplayCopy()) {
+            setMenuItemVisible(popup, R.id.action_create_replay_copy, false);
+            setMenuItemVisible(popup, R.id.action_start_over_replay_copy, true);
+            setMenuItemVisible(popup, R.id.action_delete_replay_copy, true);
+            setMenuItemVisible(popup, R.id.action_mark_completed, false);
+            setMenuItemVisible(popup, R.id.action_move_to_dropped, false);
+            setMenuItemVisible(popup, R.id.action_plan_to_read, false);
+            setMenuItemVisible(popup, R.id.action_move_to_reading, false);
+            setMenuItemVisible(popup, R.id.action_delete, false);
+        } else {
+            setMenuItemVisible(popup, R.id.action_create_replay_copy,
+                    !dbHelper.hasReplayCopy(novel.getId()));
+            setMenuItemVisible(popup, R.id.action_start_over_replay_copy, false);
+            setMenuItemVisible(popup, R.id.action_delete_replay_copy, false);
         
-        // Hide current status option
-        MenuItem currentStatusItem = null;
-        switch (novel.getStatus()) {
-            case READING:
-                currentStatusItem = popup.getMenu().findItem(R.id.action_move_to_reading);
-                break;
-            case COMPLETED:
-                currentStatusItem = popup.getMenu().findItem(R.id.action_mark_completed);
-                break;
-            case DROPPED:
-                currentStatusItem = popup.getMenu().findItem(R.id.action_move_to_dropped);
-                break;
-            case PLAN_TO_READ:
-                currentStatusItem = popup.getMenu().findItem(R.id.action_plan_to_read);
-                break;
-        }
-        if (currentStatusItem != null) {
-            currentStatusItem.setVisible(false);
+            // Hide current status option
+            MenuItem currentStatusItem = null;
+            switch (novel.getStatus()) {
+                case READING:
+                    currentStatusItem = popup.getMenu().findItem(R.id.action_move_to_reading);
+                    break;
+                case COMPLETED:
+                    currentStatusItem = popup.getMenu().findItem(R.id.action_mark_completed);
+                    break;
+                case DROPPED:
+                    currentStatusItem = popup.getMenu().findItem(R.id.action_move_to_dropped);
+                    break;
+                case PLAN_TO_READ:
+                    currentStatusItem = popup.getMenu().findItem(R.id.action_plan_to_read);
+                    break;
+            }
+            if (currentStatusItem != null) {
+                currentStatusItem.setVisible(false);
+            }
         }
         
         popup.setOnMenuItemClickListener(item -> {
             int itemId = item.getItemId();
-            if (itemId == R.id.action_mark_completed) {
+            if (itemId == R.id.action_create_replay_copy) {
+                createReplayCopy(novel);
+                return true;
+            } else if (itemId == R.id.action_start_over_replay_copy) {
+                resetReplayCopy(novel);
+                return true;
+            } else if (itemId == R.id.action_delete_replay_copy) {
+                deleteReplayCopy(novel);
+                return true;
+            } else if (itemId == R.id.action_mark_completed) {
                 updateNovelStatus(novel, Novel.Status.COMPLETED);
                 return true;
             } else if (itemId == R.id.action_move_to_dropped) {
@@ -193,6 +222,69 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
         
         popup.show();
     }
+
+    private void setMenuItemVisible(PopupMenu popup, int itemId, boolean visible) {
+        MenuItem item = popup.getMenu().findItem(itemId);
+        if (item != null) {
+            item.setVisible(visible);
+        }
+    }
+
+    private void createReplayCopy(Novel canonical) {
+        NovelDatabaseHelper.ReplayCopyCreationResult result =
+                dbHelper.createReplayCopy(canonical.getId());
+        switch (result.getStatus()) {
+            case CREATED:
+                Toast.makeText(getContext(), R.string.replay_copy_created, Toast.LENGTH_SHORT).show();
+                loadNovels();
+                backupToCloudIfSignedIn();
+                break;
+            case ALREADY_EXISTS:
+                Toast.makeText(getContext(), R.string.replay_copy_exists, Toast.LENGTH_SHORT).show();
+                loadNovels();
+                break;
+            case TITLE_CONFLICT:
+                String replayLabel = canonical.getTitle() + " (replay)";
+                Toast.makeText(getContext(), getString(R.string.replay_copy_label_conflict,
+                        replayLabel), Toast.LENGTH_LONG).show();
+                break;
+            case INVALID_PARENT:
+            case FAILED:
+                Toast.makeText(getContext(), R.string.replay_copy_create_failed,
+                        Toast.LENGTH_SHORT).show();
+                break;
+        }
+    }
+
+    private void resetReplayCopy(Novel replayCopy) {
+        if (dbHelper.resetReplayCopy(replayCopy.getId()) > 0) {
+            Toast.makeText(getContext(), R.string.replay_copy_reset, Toast.LENGTH_SHORT).show();
+            loadNovels();
+            backupToCloudIfSignedIn();
+        } else {
+            Toast.makeText(getContext(), R.string.replay_copy_reset_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void deleteReplayCopy(Novel replayCopy) {
+        new AlertDialog.Builder(getContext())
+                .setTitle(R.string.replay_copy_delete)
+                .setMessage(getString(R.string.replay_copy_delete_confirmation,
+                        replayCopy.getTitle()))
+                .setPositiveButton(R.string.replay_copy_delete, (dialog, which) -> {
+                    if (dbHelper.deleteReplayCopy(replayCopy.getId()) > 0) {
+                        Toast.makeText(getContext(), R.string.replay_copy_deleted,
+                                Toast.LENGTH_SHORT).show();
+                        loadNovels();
+                        backupToCloudIfSignedIn();
+                    } else {
+                        Toast.makeText(getContext(), R.string.replay_copy_delete_failed,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
     
     private void updateNovelStatus(Novel novel, Novel.Status newStatus) {
         dbHelper.updateNovelStatus(novel.getTitle(), newStatus);
@@ -204,9 +296,14 @@ public class NovelListFragment extends Fragment implements NovelAdapter.OnNovelC
     }
     
     private void deleteNovel(Novel novel) {
+        boolean hasReplayCopy = dbHelper.hasReplayCopy(novel.getId());
+        String confirmation = hasReplayCopy
+                ? getString(R.string.novel_delete_with_replay_confirmation, novel.getTitle(),
+                novel.getTitle() + " (replay)")
+                : "Are you sure you want to delete \"" + novel.getTitle() + "\"?";
         new AlertDialog.Builder(getContext())
                 .setTitle("Delete Novel")
-                .setMessage("Are you sure you want to delete \"" + novel.getTitle() + "\"?")
+                .setMessage(confirmation)
                 .setPositiveButton("Delete", (dialog, which) -> {
                     dbHelper.deleteNovel(novel.getTitle());
                     Toast.makeText(getContext(), "Novel deleted", Toast.LENGTH_SHORT).show();

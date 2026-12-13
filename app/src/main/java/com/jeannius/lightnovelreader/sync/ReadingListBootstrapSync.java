@@ -139,6 +139,9 @@ public final class ReadingListBootstrapSync {
             Set<Novel> pendingIndependentRows = new LinkedHashSet<>();
             int alreadyCount = 0;
             for (Novel novel : readingNovels) {
+                if (novel == null || novel.isReplayCopy()) {
+                    continue;
+                }
                 if (novel.getStatus() != Novel.Status.READING) {
                     continue;
                 }

@@ -4,6 +4,8 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteConstraintException;
+import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import com.jeannius.lightnovelreader.model.Novel;
@@ -11,13 +13,14 @@ import com.jeannius.lightnovelreader.utils.CloudBackupManager;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import androidx.annotation.VisibleForTesting;
 
 public class NovelDatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DATABASE_NAME = "novels.db";
-    private static final int DATABASE_VERSION = 4;
+    private static final int DATABASE_VERSION = 5;
 
     private static NovelDatabaseHelper instance;
     private Context context;
@@ -46,6 +49,10 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
     private static final String COLUMN_DATE_ADDED = "date_added";
     private static final String COLUMN_STATUS = "status";
     private static final String COLUMN_PERSONAL_NOTES = "personal_notes";
+    private static final String COLUMN_REPLAY_OF_NOVEL_ID = "replay_of_novel_id";
+    private static final String COLUMN_REPLAY_PREVIOUS_CHAPTER_URL = "replay_previous_chapter_url";
+    private static final String COLUMN_REPLAY_NEXT_CHAPTER_URL = "replay_next_chapter_url";
+    private static final String INDEX_REPLAY_PARENT = "index_novels_replay_of_novel_id";
     
     // Create table SQL
     private static final String CREATE_TABLE_NOVELS = "CREATE TABLE " + TABLE_NOVELS + "("
@@ -56,8 +63,16 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             + COLUMN_LAST_READ_DATE + " INTEGER,"
             + COLUMN_DATE_ADDED + " INTEGER,"
             + COLUMN_STATUS + " TEXT NOT NULL,"
-            + COLUMN_PERSONAL_NOTES + " TEXT"
+            + COLUMN_PERSONAL_NOTES + " TEXT,"
+            + COLUMN_REPLAY_OF_NOVEL_ID + " INTEGER REFERENCES " + TABLE_NOVELS + "("
+            + COLUMN_ID + ") ON DELETE CASCADE,"
+            + COLUMN_REPLAY_PREVIOUS_CHAPTER_URL + " TEXT,"
+            + COLUMN_REPLAY_NEXT_CHAPTER_URL + " TEXT"
             + ")";
+
+    private static final String CREATE_REPLAY_PARENT_INDEX = "CREATE UNIQUE INDEX "
+            + INDEX_REPLAY_PARENT + " ON " + TABLE_NOVELS + "("
+            + COLUMN_REPLAY_OF_NOVEL_ID + ")";
     
     public NovelDatabaseHelper(Context context) {
         super(context, DATABASE_NAME, null, DATABASE_VERSION);
@@ -72,7 +87,14 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
     
     @Override
     public void onCreate(SQLiteDatabase db) {
-        db.execSQL(CREATE_TABLE_NOVELS);
+        db.execSQL(createTableSql());
+        db.execSQL(createReplayParentIndexSql());
+    }
+
+    @Override
+    public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        configureForeignKeys(db);
     }
     
     @Override
@@ -89,11 +111,64 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             // Migration to use title as unique key instead of URL
             migrateTitleAsUniqueKey(db);
         }
+        if (oldVersion < 5) {
+            for (String statement : replayVersionFiveMigrationSql()) {
+                db.execSQL(statement);
+            }
+        }
+    }
+
+    @VisibleForTesting
+    static String createTableSql() {
+        return CREATE_TABLE_NOVELS;
+    }
+
+    @VisibleForTesting
+    static String createReplayParentIndexSql() {
+        return CREATE_REPLAY_PARENT_INDEX;
+    }
+
+    @VisibleForTesting
+    static List<String> replayVersionFiveMigrationSql() {
+        return Arrays.asList(
+                "ALTER TABLE " + TABLE_NOVELS + " ADD COLUMN "
+                        + COLUMN_REPLAY_OF_NOVEL_ID + " INTEGER REFERENCES " + TABLE_NOVELS
+                        + "(" + COLUMN_ID + ") ON DELETE CASCADE",
+                "ALTER TABLE " + TABLE_NOVELS + " ADD COLUMN "
+                        + COLUMN_REPLAY_PREVIOUS_CHAPTER_URL + " TEXT",
+                "ALTER TABLE " + TABLE_NOVELS + " ADD COLUMN "
+                        + COLUMN_REPLAY_NEXT_CHAPTER_URL + " TEXT",
+                createReplayParentIndexSql());
+    }
+
+    @VisibleForTesting
+    static void configureForeignKeys(SQLiteDatabase db) {
+        db.setForeignKeyConstraintsEnabled(true);
+    }
+
+    @VisibleForTesting
+    static String canonicalRowsOnly(String selection) {
+        String canonicalFilter = COLUMN_REPLAY_OF_NOVEL_ID + " IS NULL";
+        if (selection == null || selection.trim().isEmpty()) {
+            return canonicalFilter;
+        }
+        return "(" + selection + ") AND " + canonicalFilter;
+    }
+
+    @VisibleForTesting
+    static String replayCopyRowByIdSelection() {
+        return COLUMN_ID + " = ? AND " + COLUMN_REPLAY_OF_NOVEL_ID + " IS NOT NULL";
     }
     
     private void migrateTitleAsUniqueKey(SQLiteDatabase db) {
-        // Create new table with title as unique key
-        String CREATE_NEW_TABLE = "CREATE TABLE " + TABLE_NOVELS + "_new ("
+        for (String statement : duplicateTitleVersionFourMigrationSql()) {
+            db.execSQL(statement);
+        }
+    }
+
+    @VisibleForTesting
+    static List<String> duplicateTitleVersionFourMigrationSql() {
+        String createNewTable = "CREATE TABLE " + TABLE_NOVELS + "_new ("
                 + COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + COLUMN_TITLE + " TEXT NOT NULL UNIQUE,"
                 + COLUMN_URL + " TEXT NOT NULL,"
@@ -103,9 +178,7 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
                 + COLUMN_STATUS + " TEXT NOT NULL,"
                 + COLUMN_PERSONAL_NOTES + " TEXT"
                 + ")";
-        
-        db.execSQL(CREATE_NEW_TABLE);
-        
+
         // Insert deduplicated data, keeping the most recent entry per title
         // Uses MIN(ROWID) as tiebreaker when multiple rows share the same MAX(last_read_date)
         String insertQuery = "INSERT INTO " + TABLE_NOVELS + "_new (" +
@@ -126,15 +199,224 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
                     "WHERE n3." + COLUMN_TITLE + " = n1." + COLUMN_TITLE +
                     " AND n3." + COLUMN_LAST_READ_DATE + " = n1." + COLUMN_LAST_READ_DATE + ")";
         
-        db.execSQL(insertQuery);
-        
-        // Drop old table and rename new table
-        db.execSQL("DROP TABLE " + TABLE_NOVELS);
-        db.execSQL("ALTER TABLE " + TABLE_NOVELS + "_new RENAME TO " + TABLE_NOVELS);
+        return Arrays.asList(
+                createNewTable,
+                insertQuery,
+                "DROP TABLE " + TABLE_NOVELS,
+                "ALTER TABLE " + TABLE_NOVELS + "_new RENAME TO " + TABLE_NOVELS);
+    }
+
+    @VisibleForTesting
+    static final class ReplayRowDefaults {
+        final String title;
+        final String url;
+        final String currentChapter;
+        final long lastReadDate;
+        final long dateAdded;
+        final String status;
+        final String personalNotes;
+        final Long replayOfNovelId;
+        final String previousChapterUrl;
+        final String nextChapterUrl;
+
+        ReplayRowDefaults(String title, String url, String currentChapter, long timestamp,
+                          String status, String personalNotes, Long replayOfNovelId,
+                          String previousChapterUrl, String nextChapterUrl) {
+            this.title = title;
+            this.url = url;
+            this.currentChapter = currentChapter;
+            this.lastReadDate = timestamp;
+            this.dateAdded = timestamp;
+            this.status = status;
+            this.personalNotes = personalNotes;
+            this.replayOfNovelId = replayOfNovelId;
+            this.previousChapterUrl = previousChapterUrl;
+            this.nextChapterUrl = nextChapterUrl;
+        }
+    }
+
+    @VisibleForTesting
+    static ReplayRowDefaults newReplayRowDefaults(String canonicalTitle, long canonicalId,
+                                                   long timestamp) {
+        return new ReplayRowDefaults(canonicalTitle + " (replay)", "", "Chapter 1", timestamp,
+                Novel.Status.READING.name(), "", canonicalId, null, null);
+    }
+
+    @VisibleForTesting
+    static ReplayRowDefaults resetReplayRowDefaults(long timestamp) {
+        return new ReplayRowDefaults(null, "", "Chapter 1", timestamp,
+                Novel.Status.READING.name(), "", null, null, null);
+    }
+
+    private static ContentValues replayCopyValues(ReplayRowDefaults defaults) {
+        ContentValues values = new ContentValues();
+        if (defaults.title != null) {
+            values.put(COLUMN_TITLE, defaults.title);
+            values.put(COLUMN_DATE_ADDED, defaults.dateAdded);
+            values.put(COLUMN_REPLAY_OF_NOVEL_ID, defaults.replayOfNovelId);
+        }
+        values.put(COLUMN_URL, defaults.url);
+        values.put(COLUMN_CURRENT_CHAPTER, defaults.currentChapter);
+        values.put(COLUMN_LAST_READ_DATE, defaults.lastReadDate);
+        values.put(COLUMN_STATUS, defaults.status);
+        values.put(COLUMN_PERSONAL_NOTES, defaults.personalNotes);
+        values.put(COLUMN_REPLAY_PREVIOUS_CHAPTER_URL, defaults.previousChapterUrl);
+        values.put(COLUMN_REPLAY_NEXT_CHAPTER_URL, defaults.nextChapterUrl);
+        return values;
+    }
+
+    private static Novel queryNovelById(SQLiteDatabase db, long id, boolean canonicalOnly) {
+        String selection = COLUMN_ID + " = ?";
+        if (canonicalOnly) {
+            selection = canonicalRowsOnly(selection);
+        }
+        Cursor cursor = db.query(TABLE_NOVELS, null, selection,
+                new String[]{String.valueOf(id)}, null, null, null);
+        try {
+            return cursor.moveToFirst() ? cursorToNovel(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    private static Novel queryReplayCopyForParent(SQLiteDatabase db, long canonicalId) {
+        Cursor cursor = db.query(TABLE_NOVELS, null,
+                COLUMN_REPLAY_OF_NOVEL_ID + " = ?",
+                new String[]{String.valueOf(canonicalId)}, null, null, null);
+        try {
+            return cursor.moveToFirst() ? cursorToNovel(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    private static Novel queryNovelByTitle(SQLiteDatabase db, String title) {
+        Cursor cursor = db.query(TABLE_NOVELS, null,
+                COLUMN_TITLE + " = ?", new String[]{title}, null, null, null);
+        try {
+            return cursor.moveToFirst() ? cursorToNovel(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    public enum ReplayCopyCreationStatus {
+        CREATED,
+        ALREADY_EXISTS,
+        INVALID_PARENT,
+        TITLE_CONFLICT,
+        FAILED
+    }
+
+    public static final class ReplayCopyCreationResult {
+        private final ReplayCopyCreationStatus status;
+        private final Novel replayCopy;
+
+        private ReplayCopyCreationResult(ReplayCopyCreationStatus status, Novel replayCopy) {
+            this.status = status;
+            this.replayCopy = replayCopy;
+        }
+
+        public ReplayCopyCreationStatus getStatus() {
+            return status;
+        }
+
+        public Novel getReplayCopy() {
+            return replayCopy;
+        }
+    }
+
+    private static ReplayCopyCreationResult replayCopyResult(ReplayCopyCreationStatus status,
+                                                              Novel replayCopy) {
+        return new ReplayCopyCreationResult(status, replayCopy);
+    }
+
+    /** Creates or selects the one replay row linked to a canonical novel. */
+    public ReplayCopyCreationResult createReplayCopy(long canonicalNovelId) {
+        if (canonicalNovelId <= 0) {
+            return replayCopyResult(ReplayCopyCreationStatus.INVALID_PARENT, null);
+        }
+
+        SQLiteDatabase db = getWritableDatabase();
+        String expectedReplayTitle = null;
+        db.beginTransaction();
+        try {
+            Novel canonical = queryNovelById(db, canonicalNovelId, true);
+            if (canonical == null) {
+                return replayCopyResult(ReplayCopyCreationStatus.INVALID_PARENT, null);
+            }
+
+            Novel existingCopy = queryReplayCopyForParent(db, canonicalNovelId);
+            if (existingCopy != null) {
+                return replayCopyResult(ReplayCopyCreationStatus.ALREADY_EXISTS, existingCopy);
+            }
+
+            expectedReplayTitle = canonical.getTitle() + " (replay)";
+            if (queryNovelByTitle(db, expectedReplayTitle) != null) {
+                return replayCopyResult(ReplayCopyCreationStatus.TITLE_CONFLICT, null);
+            }
+
+            ReplayRowDefaults defaults = newReplayRowDefaults(
+                    canonical.getTitle(), canonicalNovelId, System.currentTimeMillis());
+            long replayId = db.insertOrThrow(TABLE_NOVELS, null, replayCopyValues(defaults));
+            db.setTransactionSuccessful();
+            return replayCopyResult(ReplayCopyCreationStatus.CREATED,
+                    queryNovelById(db, replayId, false));
+        } catch (SQLiteConstraintException e) {
+            Novel existingCopy = queryReplayCopyForParent(db, canonicalNovelId);
+            if (existingCopy != null) {
+                return replayCopyResult(ReplayCopyCreationStatus.ALREADY_EXISTS, existingCopy);
+            }
+            Novel titleOwner = expectedReplayTitle == null ? null
+                    : queryNovelByTitle(db, expectedReplayTitle);
+            return replayCopyResult(titleOwner == null
+                    ? ReplayCopyCreationStatus.FAILED : ReplayCopyCreationStatus.TITLE_CONFLICT, null);
+        } catch (SQLiteException e) {
+            return replayCopyResult(ReplayCopyCreationStatus.FAILED, null);
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** Returns the replay copy linked to a canonical novel, if one exists. */
+    public Novel getReplayCopyForNovel(long canonicalNovelId) {
+        if (canonicalNovelId <= 0) {
+            return null;
+        }
+        return queryReplayCopyForParent(getReadableDatabase(), canonicalNovelId);
+    }
+
+    public boolean hasReplayCopy(long canonicalNovelId) {
+        return getReplayCopyForNovel(canonicalNovelId) != null;
+    }
+
+    /** Resets a replay row by ID without changing its canonical parent. */
+    public int resetReplayCopy(long replayCopyId) {
+        if (replayCopyId <= 0) {
+            return 0;
+        }
+        SQLiteDatabase db = getWritableDatabase();
+        ReplayRowDefaults defaults = resetReplayRowDefaults(System.currentTimeMillis());
+        return db.update(TABLE_NOVELS, replayCopyValues(defaults),
+                replayCopyRowByIdSelection(),
+                new String[]{String.valueOf(replayCopyId)});
+    }
+
+    /** Deletes only a replay row identified by its database row ID. */
+    public int deleteReplayCopy(long replayCopyId) {
+        if (replayCopyId <= 0) {
+            return 0;
+        }
+        return getWritableDatabase().delete(TABLE_NOVELS,
+                replayCopyRowByIdSelection(),
+                new String[]{String.valueOf(replayCopyId)});
     }
     
     // Insert or update novel
     public long insertOrUpdateNovel(Novel novel) {
+        if (novel == null || novel.isReplayCopy()) {
+            return -1;
+        }
         SQLiteDatabase db = this.getWritableDatabase();
         
         ContentValues values = new ContentValues();
@@ -151,7 +433,8 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         if (existing != null) {
             // Update - but preserve original date_added
             values.put(COLUMN_DATE_ADDED, existing.getDateAdded());
-            return db.update(TABLE_NOVELS, values, COLUMN_TITLE + " = ?", 
+            return db.update(TABLE_NOVELS, values,
+                    canonicalRowsOnly(COLUMN_TITLE + " = ?"),
                     new String[]{novel.getTitle()});
         } else {
             // Insert
@@ -163,45 +446,10 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
     public Novel getNovelByTitle(String title) {
         SQLiteDatabase db = this.getReadableDatabase();
         
-        Cursor cursor = db.query(TABLE_NOVELS, null, 
-                COLUMN_TITLE + " = ?", new String[]{title}, 
-                null, null, null);
-        
-        Novel novel = null;
-        if (cursor.moveToFirst()) {
-            novel = cursorToNovel(cursor);
-        }
-        cursor.close();
-        
-        return novel;
-    }
-    
-    // Get novel by URL (for backward compatibility during migration)
-    public Novel getNovelByUrl(String url) {
-        SQLiteDatabase db = this.getReadableDatabase();
-        
-        Cursor cursor = db.query(TABLE_NOVELS, null, 
-                COLUMN_URL + " = ?", new String[]{url}, 
-                null, null, null);
-        
-        Novel novel = null;
-        if (cursor.moveToFirst()) {
-            novel = cursorToNovel(cursor);
-        }
-        cursor.close();
-        
-        return novel;
-    }
-
-    // Get novel by ID without changing its saved reading position
-    public Novel getNovelById(long id) {
-        if (id <= 0) return null;
-
-        SQLiteDatabase db = this.getReadableDatabase();
         Cursor cursor = db.query(TABLE_NOVELS, null,
-                COLUMN_ID + " = ?", new String[]{String.valueOf(id)},
+                canonicalRowsOnly(COLUMN_TITLE + " = ?"), new String[]{title},
                 null, null, null);
-
+        
         try {
             return cursor.moveToFirst() ? cursorToNovel(cursor) : null;
         } finally {
@@ -209,21 +457,44 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         }
     }
     
+    // Get novel by URL (for backward compatibility during migration)
+    public Novel getNovelByUrl(String url) {
+        SQLiteDatabase db = this.getReadableDatabase();
+        
+        Cursor cursor = db.query(TABLE_NOVELS, null,
+                canonicalRowsOnly(COLUMN_URL + " = ?"), new String[]{url},
+                null, null, null);
+        
+        try {
+            return cursor.moveToFirst() ? cursorToNovel(cursor) : null;
+        } finally {
+            cursor.close();
+        }
+    }
+
+    // Get novel by ID without changing its saved reading position
+    public Novel getNovelById(long id) {
+        if (id <= 0) return null;
+        return queryNovelById(getReadableDatabase(), id, false);
+    }
+    
     // Get all novels
     public List<Novel> getAllNovels() {
         List<Novel> novels = new ArrayList<>();
         SQLiteDatabase db = this.getReadableDatabase();
         
-        Cursor cursor = db.query(TABLE_NOVELS, null, null, null, null, null, 
+        Cursor cursor = db.query(TABLE_NOVELS, null, null, null, null, null,
                 COLUMN_LAST_READ_DATE + " DESC");
-        
-        if (cursor.moveToFirst()) {
-            do {
-                novels.add(cursorToNovel(cursor));
-            } while (cursor.moveToNext());
+
+        try {
+            if (cursor.moveToFirst()) {
+                do {
+                    novels.add(cursorToNovel(cursor));
+                } while (cursor.moveToNext());
+            }
+        } finally {
+            cursor.close();
         }
-        cursor.close();
-        
         return novels;
     }
     
@@ -232,17 +503,22 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         List<Novel> novels = new ArrayList<>();
         SQLiteDatabase db = this.getReadableDatabase();
         
-        Cursor cursor = db.query(TABLE_NOVELS, null, 
-                COLUMN_STATUS + " = ?", new String[]{status.name()}, 
+        String selection = status == Novel.Status.READING
+                ? "(" + COLUMN_STATUS + " = ? OR " + COLUMN_REPLAY_OF_NOVEL_ID + " IS NOT NULL)"
+                : canonicalRowsOnly(COLUMN_STATUS + " = ?");
+        Cursor cursor = db.query(TABLE_NOVELS, null,
+                selection, new String[]{status.name()},
                 null, null, COLUMN_LAST_READ_DATE + " DESC");
-        
-        if (cursor.moveToFirst()) {
-            do {
-                novels.add(cursorToNovel(cursor));
-            } while (cursor.moveToNext());
+
+        try {
+            if (cursor.moveToFirst()) {
+                do {
+                    novels.add(cursorToNovel(cursor));
+                } while (cursor.moveToNext());
+            }
+        } finally {
+            cursor.close();
         }
-        cursor.close();
-        
         return novels;
     }
     
@@ -253,7 +529,7 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put(COLUMN_STATUS, status.name());
         
-        return db.update(TABLE_NOVELS, values, COLUMN_TITLE + " = ?", 
+        return db.update(TABLE_NOVELS, values, canonicalRowsOnly(COLUMN_TITLE + " = ?"),
                 new String[]{title});
     }
     
@@ -264,18 +540,19 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put(COLUMN_PERSONAL_NOTES, notes);
         
-        return db.update(TABLE_NOVELS, values, COLUMN_TITLE + " = ?", 
+        return db.update(TABLE_NOVELS, values, canonicalRowsOnly(COLUMN_TITLE + " = ?"),
                 new String[]{title});
     }
     
     // Delete novel
     public int deleteNovel(String title) {
         SQLiteDatabase db = this.getWritableDatabase();
-        return db.delete(TABLE_NOVELS, COLUMN_TITLE + " = ?", new String[]{title});
+        return db.delete(TABLE_NOVELS, canonicalRowsOnly(COLUMN_TITLE + " = ?"),
+                new String[]{title});
     }
-    
+
     // Helper method to convert cursor to Novel
-    private Novel cursorToNovel(Cursor cursor) {
+    private static Novel cursorToNovel(Cursor cursor) {
         Novel novel = new Novel();
         novel.setId(cursor.getLong(cursor.getColumnIndexOrThrow(COLUMN_ID)));
         novel.setTitle(cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_TITLE)));
@@ -301,6 +578,19 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             novel.setPersonalNotes(cursor.getString(notesIndex));
         } else {
             novel.setPersonalNotes("");
+        }
+
+        int replayParentIndex = cursor.getColumnIndex(COLUMN_REPLAY_OF_NOVEL_ID);
+        if (replayParentIndex != -1 && !cursor.isNull(replayParentIndex)) {
+            novel.setReplayOfNovelId(cursor.getLong(replayParentIndex));
+        }
+        int replayPreviousIndex = cursor.getColumnIndex(COLUMN_REPLAY_PREVIOUS_CHAPTER_URL);
+        if (replayPreviousIndex != -1 && !cursor.isNull(replayPreviousIndex)) {
+            novel.setReplayPreviousChapterUrl(cursor.getString(replayPreviousIndex));
+        }
+        int replayNextIndex = cursor.getColumnIndex(COLUMN_REPLAY_NEXT_CHAPTER_URL);
+        if (replayNextIndex != -1 && !cursor.isNull(replayNextIndex)) {
+            novel.setReplayNextChapterUrl(cursor.getString(replayNextIndex));
         }
         
         return novel;

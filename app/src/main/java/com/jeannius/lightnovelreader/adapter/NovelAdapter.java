@@ -60,6 +60,12 @@ public class NovelAdapter extends RecyclerView.Adapter<NovelAdapter.NovelViewHol
         Novel novel = novels.get(position);
         
         holder.titleTextView.setText(novel.getTitle());
+        if (novel.isReplayCopy()) {
+            holder.titleTextView.setContentDescription(context.getString(
+                    R.string.replay_copy_accessibility_label, novel.getTitle()));
+        } else {
+            holder.titleTextView.setContentDescription(novel.getTitle());
+        }
         
         // Show chapter info
         if (novel.getCurrentChapter() != null && !novel.getCurrentChapter().isEmpty()) {

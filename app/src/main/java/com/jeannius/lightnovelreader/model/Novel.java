@@ -26,6 +26,9 @@ public class Novel {
     private long dateAdded;
     private Status status;
     private String personalNotes;
+    private Long replayOfNovelId;
+    private String replayPreviousChapterUrl;
+    private String replayNextChapterUrl;
     
     public Novel() {
         this.status = Status.READING; // Default status
@@ -107,5 +110,33 @@ public class Novel {
     
     public void setPersonalNotes(String personalNotes) {
         this.personalNotes = personalNotes;
+    }
+
+    public boolean isReplayCopy() {
+        return replayOfNovelId != null;
+    }
+
+    public Long getReplayOfNovelId() {
+        return replayOfNovelId;
+    }
+
+    public void setReplayOfNovelId(Long replayOfNovelId) {
+        this.replayOfNovelId = replayOfNovelId;
+    }
+
+    public String getReplayPreviousChapterUrl() {
+        return replayPreviousChapterUrl;
+    }
+
+    public void setReplayPreviousChapterUrl(String replayPreviousChapterUrl) {
+        this.replayPreviousChapterUrl = replayPreviousChapterUrl;
+    }
+
+    public String getReplayNextChapterUrl() {
+        return replayNextChapterUrl;
+    }
+
+    public void setReplayNextChapterUrl(String replayNextChapterUrl) {
+        this.replayNextChapterUrl = replayNextChapterUrl;
     }
 }

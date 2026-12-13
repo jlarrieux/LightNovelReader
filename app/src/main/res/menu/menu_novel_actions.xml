@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
+        android:id="@+id/action_create_replay_copy"
+        android:title="@string/replay_copy_create" />
+    <item
+        android:id="@+id/action_start_over_replay_copy"
+        android:title="@string/replay_copy_start_over" />
+    <item
+        android:id="@+id/action_delete_replay_copy"
+        android:title="@string/replay_copy_delete" />
+    <item
         android:id="@+id/action_mark_completed"
         android:title="Mark as Completed" />
     <item
