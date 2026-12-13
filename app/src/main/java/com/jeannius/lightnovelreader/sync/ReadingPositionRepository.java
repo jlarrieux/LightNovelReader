@@ -76,7 +76,7 @@ public final class ReadingPositionRepository {
             novel.setUrl(chapterUrl);
             novel.setLastReadDate(System.currentTimeMillis());
 
-            String chapter = extractChapterFromTitle(titleAndHost);
+            String chapter = ChapterLabelExtractor.extractChapterFromTitle(titleAndHost);
             if (chapter != null) novel.setCurrentChapter(chapter);
             databaseHelper.insertOrUpdateNovel(novel);
         } catch (RuntimeException error) {
@@ -128,32 +128,4 @@ public final class ReadingPositionRepository {
         return value == null || value.isEmpty();
     }
 
-    @Nullable
-    private static String extractChapterFromTitle(@NonNull String title) {
-        String lowerTitle = title.toLowerCase();
-        int chapterIndex = lowerTitle.indexOf("chapter");
-        if (chapterIndex == -1) chapterIndex = lowerTitle.indexOf("ch.");
-        if (chapterIndex == -1) chapterIndex = lowerTitle.indexOf("ch ");
-        if (chapterIndex == -1) return null;
-
-        String afterChapter = title.substring(chapterIndex);
-        int digitStart = -1;
-        for (int i = 0; i < afterChapter.length(); i++) {
-            if (Character.isDigit(afterChapter.charAt(i))) {
-                digitStart = i;
-                break;
-            }
-        }
-        if (digitStart == -1) return null;
-
-        int digitEnd = digitStart;
-        while (digitEnd < afterChapter.length()
-                && (Character.isDigit(afterChapter.charAt(digitEnd))
-                || afterChapter.charAt(digitEnd) == '.'
-                || afterChapter.charAt(digitEnd) == '-')) {
-            digitEnd++;
-        }
-        return digitEnd > digitStart
-                ? "Chapter " + afterChapter.substring(digitStart, digitEnd) : null;
-    }
 }
