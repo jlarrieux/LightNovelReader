@@ -1,0 +1,108 @@
+package com.jeannius.lightnovelreader.database;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+import android.database.sqlite.SQLiteDatabase;
+
+import org.junit.Test;
+
+import java.util.List;
+
+public class NovelDatabaseHelperReplayCopyTest {
+
+    @Test
+    public void freshSchemaContainsNullableReplayFieldsAndCascadeParent() {
+        String tableSql = NovelDatabaseHelper.createTableSql();
+
+        assertTrue(tableSql.contains("title TEXT NOT NULL UNIQUE"));
+        assertTrue(tableSql.contains(
+                "replay_of_novel_id INTEGER REFERENCES novels(id) ON DELETE CASCADE"));
+        assertTrue(tableSql.contains("replay_previous_chapter_url TEXT"));
+        assertTrue(tableSql.contains("replay_next_chapter_url TEXT"));
+        assertFalse(tableSql.contains("replay_of_novel_id INTEGER NOT NULL"));
+        assertEquals("CREATE UNIQUE INDEX index_novels_replay_of_novel_id "
+                        + "ON novels(replay_of_novel_id)",
+                NovelDatabaseHelper.createReplayParentIndexSql());
+    }
+
+    @Test
+    public void versionFiveMigrationAddsNullableColumnsBeforeUniqueIndex() {
+        List<String> statements = NovelDatabaseHelper.replayVersionFiveMigrationSql();
+
+        assertEquals(4, statements.size());
+        assertEquals("ALTER TABLE novels ADD COLUMN replay_of_novel_id "
+                        + "INTEGER REFERENCES novels(id) ON DELETE CASCADE",
+                statements.get(0));
+        assertEquals("ALTER TABLE novels ADD COLUMN replay_previous_chapter_url TEXT",
+                statements.get(1));
+        assertEquals("ALTER TABLE novels ADD COLUMN replay_next_chapter_url TEXT",
+                statements.get(2));
+        assertEquals(NovelDatabaseHelper.createReplayParentIndexSql(), statements.get(3));
+        assertFalse(statements.get(0).contains("DEFAULT"));
+    }
+
+    @Test
+    public void foreignKeysAreEnabledForEachConfiguredConnection() {
+        SQLiteDatabase database = mock(SQLiteDatabase.class);
+
+        NovelDatabaseHelper.configureForeignKeys(database);
+
+        verify(database).setForeignKeyConstraintsEnabled(true);
+    }
+
+    @Test
+    public void olderDuplicateTitleMigrationKeepsMostRecentAndLowestIdTieBreak() {
+        List<String> statements = NovelDatabaseHelper.duplicateTitleVersionFourMigrationSql();
+
+        assertEquals(4, statements.size());
+        assertTrue(statements.get(0).contains("CREATE TABLE novels_new"));
+        assertTrue(statements.get(1).contains("MAX(last_read_date)"));
+        assertTrue(statements.get(1).contains("MIN(ROWID)"));
+        assertTrue(statements.get(1).contains("n3.last_read_date = n1.last_read_date"));
+        assertEquals("DROP TABLE novels", statements.get(2));
+        assertEquals("ALTER TABLE novels_new RENAME TO novels", statements.get(3));
+    }
+
+    @Test
+    public void titleBasedOperationsAreCanonicalOnlyAndReplayMutationsUseRowId() {
+        assertEquals("(title = ?) AND replay_of_novel_id IS NULL",
+                NovelDatabaseHelper.canonicalRowsOnly("title = ?"));
+        assertEquals("replay_of_novel_id IS NULL",
+                NovelDatabaseHelper.canonicalRowsOnly(null));
+        assertEquals("id = ? AND replay_of_novel_id IS NOT NULL",
+                NovelDatabaseHelper.replayCopyRowByIdSelection());
+    }
+
+    @Test
+    public void newAndResetReplayRowsUseIndependentChapterOneDefaults() {
+        NovelDatabaseHelper.ReplayRowDefaults created =
+                NovelDatabaseHelper.newReplayRowDefaults("Novel", 31L, 100L);
+
+        assertEquals("Novel (replay)", created.title);
+        assertEquals("", created.url);
+        assertEquals("Chapter 1", created.currentChapter);
+        assertEquals(100L, created.lastReadDate);
+        assertEquals(100L, created.dateAdded);
+        assertEquals("READING", created.status);
+        assertEquals("", created.personalNotes);
+        assertEquals(Long.valueOf(31L), created.replayOfNovelId);
+        assertNull(created.previousChapterUrl);
+        assertNull(created.nextChapterUrl);
+
+        NovelDatabaseHelper.ReplayRowDefaults reset =
+                NovelDatabaseHelper.resetReplayRowDefaults(200L);
+        assertNull(reset.title);
+        assertEquals("", reset.url);
+        assertEquals("Chapter 1", reset.currentChapter);
+        assertEquals(200L, reset.lastReadDate);
+        assertEquals("READING", reset.status);
+        assertEquals("", reset.personalNotes);
+        assertNull(reset.previousChapterUrl);
+        assertNull(reset.nextChapterUrl);
+    }
+}

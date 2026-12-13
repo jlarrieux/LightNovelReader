@@ -98,6 +98,33 @@ public class ReadingListBootstrapSyncTest {
     }
 
     @Test
+    public void replayCopyIsExcludedBeforeRoyalRoadRowsCoalesce() {
+        String canonicalChapter =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/100/chapter-1";
+        String replayChapter =
+                "https://www.royalroad.com/fiction/22518/chrysalis/chapter/101/chapter-2";
+        Novel canonical = novel("Chrysalis", canonicalChapter, Novel.Status.READING);
+        canonical.setId(10L);
+        canonical.setLastReadDate(100L);
+
+        Novel replayCopy = novel("Chrysalis (replay)", replayChapter, Novel.Status.READING);
+        replayCopy.setId(11L);
+        replayCopy.setReplayOfNovelId(10L);
+        replayCopy.setLastReadDate(200L);
+        novels.add(canonical);
+        novels.add(replayCopy);
+        syncClient.respondNextWith(true, 201, null);
+
+        ReadingListBootstrapSync.run(context);
+
+        assertEquals(1, syncClient.calls.size());
+        assertEquals("https://www.royalroad.com/fiction/22518/chrysalis",
+                syncClient.calls.get(0).novelUrl);
+        assertEquals("Chrysalis", syncClient.calls.get(0).novelTitle);
+        assertEquals(canonicalChapter, syncClient.calls.get(0).currentChapterUrl);
+    }
+
+    @Test
     public void secondInvocationIsRejectedByGuard() {
         novels.add(novel("A", "https://host/a/ch-1", Novel.Status.READING));
         syncClient.respondNextWith(true, 201, null);

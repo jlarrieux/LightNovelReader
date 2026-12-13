@@ -22,6 +22,7 @@ Light Novel Reader is an Android app that extracts clean text from light novel w
 
 ### Novel Management
 - **Library Organization**: Categorize novels by reading status
+- **Replay copies**: Create at most one replay copy for a novel, labelled `<title> (replay)`. It has a separate local chapter position, starts at Chapter 1, can be reset with Start over, and is excluded from server bootstrap sync. Deleting the copy leaves the canonical novel and its saved position intact. Until the reader-identity slice is implemented, tapping a replay copy explains that it cannot be opened yet and stays in the Library. **Real-device behavior is unverified.**
 - **Long-Press Actions**: Quick access menu for novel management
   - Mark as Completed
   - Move to Dropped
@@ -288,8 +289,8 @@ directory entry.
 Never run this generation command in the normal checkout or leave the
 temporary default-path file there.
 
-The current minimum is 306 executed, non-skipped test cases: the reviewed
-inventory contains 306 `@Test` declarations in 25 Java/Kotlin test files. The
+The current minimum is 315 executed, non-skipped test cases: the reviewed
+inventory contains 315 `@Test` declarations in 27 Java/Kotlin test files. The
 entry script checks both Gradle XML results and that source inventory. When a
 test is added, raise the committed floor to the new reviewed inventory count
 in the same change; never lower it or use exclusions to pass. The root
