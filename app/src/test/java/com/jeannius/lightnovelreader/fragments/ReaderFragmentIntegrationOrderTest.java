@@ -379,11 +379,11 @@ public class ReaderFragmentIntegrationOrderTest {
 
         String service = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/com/jeannius/lightnovelreader/tts/TtsPlaybackService.java")));
-        String binding = methodBody(service, "public boolean bindReaderIdentity(",
+        String serviceBinding = methodBody(service, "public boolean bindReaderIdentity(",
                 "public Long getPlayingReplayCopyId()");
-        assertTrue(binding.contains("changed || replayCopyId > 0L"));
-        assertTrue(binding.indexOf("clearNextChapterCandidate()")
-                < binding.indexOf("boundReaderReplayCopyId = replayCopyId"));
+        assertTrue(serviceBinding.contains("changed || replayCopyId > 0L"));
+        assertTrue(serviceBinding.indexOf("clearNextChapterCandidate()")
+                < serviceBinding.indexOf("boundReaderReplayCopyId = replayCopyId"));
         String candidateAcceptance = methodBody(service,
                 "private boolean acceptNextChapterCandidate(",
                 "private boolean matchesPlaybackIdentity(");
@@ -508,11 +508,12 @@ public class ReaderFragmentIntegrationOrderTest {
                 "protected void onReadingPositionAdvanced(",
                 "protected int saveReplayCopyPosition(");
         int copyWriter = positionWriter.indexOf("if (candidate.replayCopyId > 0L)");
-        int copySave = positionWriter.indexOf("saveReplayCopyPosition(candidate.replayCopyId");
-        int copyReturn = positionWriter.indexOf("return;", copySave);
+        int serviceCopySave = positionWriter.indexOf(
+                "saveReplayCopyPosition(candidate.replayCopyId");
+        int copyReturn = positionWriter.indexOf("return;", serviceCopySave);
         int canonicalWriter = positionWriter.indexOf("repository.saveReadingPosition(");
-        assertTrue(copyWriter >= 0 && copySave > copyWriter);
-        assertTrue(copyReturn > copySave && canonicalWriter > copyReturn);
+        assertTrue(copyWriter >= 0 && serviceCopySave > copyWriter);
+        assertTrue(copyReturn > serviceCopySave && canonicalWriter > copyReturn);
         assertFalse(positionWriter.substring(copyWriter, copyReturn)
                 .contains("repository.saveReadingPosition("));
         assertTrue(positionWriter.contains("rows == 0"));
