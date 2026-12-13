@@ -11,8 +11,10 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 import com.jeannius.lightnovelreader.model.Novel;
 import com.jeannius.lightnovelreader.utils.CloudBackupManager;
+import com.jeannius.lightnovelreader.utils.ReplayCopyDatabaseSnapshot;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -200,6 +202,35 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
                 + COLUMN_REPLAY_PREVIOUS_CHAPTER_URL + " = NULL, "
                 + COLUMN_REPLAY_NEXT_CHAPTER_URL + " = NULL WHERE "
                 + replayCopyPositionSelection();
+    }
+
+    @VisibleForTesting
+    static String snapshotDeleteReplayCopiesSql() {
+        return "DELETE FROM " + TABLE_NOVELS + " WHERE "
+                + COLUMN_REPLAY_OF_NOVEL_ID + " IS NOT NULL";
+    }
+
+    @VisibleForTesting
+    static String snapshotFindReplayCopiesSql() {
+        return "SELECT 1 FROM " + TABLE_NOVELS + " WHERE "
+                + COLUMN_REPLAY_OF_NOVEL_ID + " IS NOT NULL LIMIT 1";
+    }
+
+    @VisibleForTesting
+    static String snapshotIntegrityCheckSql() {
+        return "PRAGMA integrity_check";
+    }
+
+    interface RestoreDatabaseValidation {
+        void migrate() throws Exception;
+
+        boolean verifyIntegrity() throws Exception;
+    }
+
+    @VisibleForTesting
+    static boolean migrateThenVerify(RestoreDatabaseValidation validation) throws Exception {
+        validation.migrate();
+        return validation.verifyIntegrity();
     }
     
     private void migrateTitleAsUniqueKey(SQLiteDatabase db) {
@@ -720,30 +751,119 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
      * @param callback Callback for backup progress and results
      */
     public void backupToCloud(CloudBackupManager cloudBackupManager, CloudBackupManager.BackupCallback callback) {
-        // Ensure all data is written to database file
-        SQLiteDatabase db = this.getWritableDatabase();
-        
-        // Handle WAL checkpoint - ensure all changes are written to main database file
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.JELLY_BEAN) {
-            Cursor cursor = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null);
-            if (cursor != null) {
+        try {
+            checkpointAndCloseDatabase();
+            File liveDatabase = context.getDatabasePath(DATABASE_NAME);
+            ReplayCopyDatabaseSnapshot.prepareAndTransfer(liveDatabase,
+                    new SnapshotSqliteOperations(),
+                    snapshot -> cloudBackupManager.backupDatabase(snapshot, callback));
+        } catch (Exception error) {
+            callback.onError("Failed to prepare Drive backup: " + errorMessage(error));
+        }
+    }
+
+    private void checkpointAndCloseDatabase() throws IOException {
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor cursor = null;
+        try {
+            cursor = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null);
+            if (cursor == null || !cursor.moveToFirst() || cursor.getInt(0) != 0) {
+                throw new IOException("Live database checkpoint was incomplete");
+            }
+        } finally {
+            try {
+                if (cursor != null) cursor.close();
+            } finally {
+                close();
+            }
+        }
+    }
+
+    private static String errorMessage(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.trim().isEmpty()
+                ? error.getClass().getSimpleName() : message;
+    }
+
+    private static final class SnapshotSqliteOperations
+            implements ReplayCopyDatabaseSnapshot.DatabaseOperations {
+        @Override
+        public ReplayCopyDatabaseSnapshot.DatabaseSession open(File databaseFile) {
+            SQLiteDatabase database = SQLiteDatabase.openDatabase(databaseFile.getAbsolutePath(),
+                    null, SQLiteDatabase.OPEN_READWRITE);
+            return new SnapshotSqliteSession(database);
+        }
+    }
+
+    private static final class SnapshotSqliteSession
+            implements ReplayCopyDatabaseSnapshot.DatabaseSession {
+        private final SQLiteDatabase database;
+
+        SnapshotSqliteSession(SQLiteDatabase database) {
+            this.database = database;
+        }
+
+        @Override
+        public void enableForeignKeys() {
+            database.setForeignKeyConstraintsEnabled(true);
+        }
+
+        @Override
+        public void beginTransaction() {
+            database.beginTransaction();
+        }
+
+        @Override
+        public void deleteReplayCopies() {
+            database.execSQL(snapshotDeleteReplayCopiesSql());
+        }
+
+        @Override
+        public void markTransactionSuccessful() {
+            database.setTransactionSuccessful();
+        }
+
+        @Override
+        public void endTransaction() {
+            database.endTransaction();
+        }
+
+        @Override
+        public boolean hasReplayCopies() {
+            Cursor cursor = database.rawQuery(snapshotFindReplayCopiesSql(), null);
+            try {
+                return cursor.moveToFirst();
+            } finally {
                 cursor.close();
             }
         }
-        
-        // Close database connections to ensure file consistency
-        db.close();
-        
-        // Get the database file
-        File databaseFile = context.getDatabasePath(DATABASE_NAME);
-        
-        if (!databaseFile.exists()) {
-            callback.onError("Database file not found: " + databaseFile.getAbsolutePath());
-            return;
+
+        @Override
+        public boolean integrityCheckOk() {
+            Cursor cursor = database.rawQuery(snapshotIntegrityCheckSql(), null);
+            try {
+                return cursor.moveToFirst() && "ok".equalsIgnoreCase(cursor.getString(0));
+            } finally {
+                cursor.close();
+            }
         }
-        
-        // Perform the backup
-        cloudBackupManager.backupDatabase(databaseFile, callback);
+
+        @Override
+        public void checkpoint() throws IOException {
+            Cursor cursor = database.rawQuery("PRAGMA wal_checkpoint(FULL)", null);
+            try {
+                if (!cursor.moveToFirst() || cursor.getInt(0) != 0) {
+                    throw new IOException("Drive snapshot checkpoint was incomplete");
+                }
+            } finally {
+                cursor.close();
+            }
+        }
+
+        @Override
+        public void close() {
+            database.close();
+        }
     }
     
     /**
@@ -773,8 +893,14 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
         cloudBackupManager.restoreDatabase(databaseFile, new CloudBackupManager.BackupCallback() {
             @Override
             public void onSuccess() {
-                // Verify database integrity
-                if (verifyDatabaseIntegrity()) {
+                boolean restoredDatabaseValid;
+                try {
+                    restoredDatabaseValid = migrateAndVerifyRestoredDatabase();
+                } catch (Exception error) {
+                    restoredDatabaseValid = false;
+                }
+
+                if (restoredDatabaseValid) {
                     // Clean up backup file on successful restore
                     if (backupFile.exists()) {
                         backupFile.delete();
@@ -783,6 +909,7 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
                 } else {
                     // Restore failed, revert to backup
                     try {
+                        close();
                         if (backupFile.exists()) {
                             copyFile(backupFile, databaseFile);
                             backupFile.delete();
@@ -798,6 +925,7 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             public void onError(String error) {
                 // Restore local backup on error
                 try {
+                    close();
                     if (backupFile.exists()) {
                         copyFile(backupFile, databaseFile);
                         backupFile.delete();
@@ -811,6 +939,21 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
             @Override
             public void onProgress(String message) {
                 callback.onProgress(message);
+            }
+        });
+    }
+
+    private boolean migrateAndVerifyRestoredDatabase() throws Exception {
+        return migrateThenVerify(new RestoreDatabaseValidation() {
+            @Override
+            public void migrate() {
+                getWritableDatabase();
+                close();
+            }
+
+            @Override
+            public boolean verifyIntegrity() {
+                return verifyDatabaseIntegrity();
             }
         });
     }
@@ -829,22 +972,34 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
      * @return true if database is valid, false otherwise
      */
     private boolean verifyDatabaseIntegrity() {
+        SQLiteDatabase testDb = null;
+        Cursor integrityCursor = null;
+        Cursor countCursor = null;
         try {
-            SQLiteDatabase testDb = SQLiteDatabase.openDatabase(
+            testDb = SQLiteDatabase.openDatabase(
                 context.getDatabasePath(DATABASE_NAME).getAbsolutePath(),
                 null,
                 SQLiteDatabase.OPEN_READONLY
             );
-            
-            // Try to perform a simple query
-            Cursor cursor = testDb.rawQuery("SELECT COUNT(*) FROM " + TABLE_NOVELS, null);
-            boolean isValid = cursor.moveToFirst();
-            cursor.close();
-            testDb.close();
-            
-            return isValid;
+
+            integrityCursor = testDb.rawQuery(snapshotIntegrityCheckSql(), null);
+            if (!integrityCursor.moveToFirst()
+                    || !"ok".equalsIgnoreCase(integrityCursor.getString(0))) return false;
+
+            countCursor = testDb.rawQuery("SELECT COUNT(*) FROM " + TABLE_NOVELS, null);
+            return countCursor.moveToFirst();
         } catch (Exception e) {
             return false;
+        } finally {
+            try {
+                if (countCursor != null) countCursor.close();
+            } finally {
+                try {
+                    if (integrityCursor != null) integrityCursor.close();
+                } finally {
+                    if (testDb != null) testDb.close();
+                }
+            }
         }
     }
     
@@ -855,16 +1010,14 @@ public class NovelDatabaseHelper extends SQLiteOpenHelper {
      * @throws Exception if copy fails
      */
     private void copyFile(File source, File destination) throws Exception {
-        java.io.FileInputStream inputStream = new java.io.FileInputStream(source);
-        java.io.FileOutputStream outputStream = new java.io.FileOutputStream(destination);
-        
-        byte[] buffer = new byte[8192];
-        int bytesRead;
-        while ((bytesRead = inputStream.read(buffer)) != -1) {
-            outputStream.write(buffer, 0, bytesRead);
+        try (java.io.FileInputStream inputStream = new java.io.FileInputStream(source);
+             java.io.FileOutputStream outputStream = new java.io.FileOutputStream(destination)) {
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = inputStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, bytesRead);
+            }
+            outputStream.getFD().sync();
         }
-        
-        inputStream.close();
-        outputStream.close();
     }
 }

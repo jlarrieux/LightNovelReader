@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 
 import android.database.sqlite.SQLiteDatabase;
 
+import com.jeannius.lightnovelreader.model.Novel;
+
 import org.junit.Test;
 
 import java.util.List;
@@ -128,5 +130,73 @@ public class NovelDatabaseHelperReplayCopyTest {
         assertNull(created.previousChapterUrl);
         assertNull(created.nextChapterUrl);
         assertNull(created.replayStartChapterUrl);
+    }
+
+    @Test
+    public void snapshotDeleteAndVerificationSqlUseReplayParentPredicate() {
+        assertEquals("DELETE FROM novels WHERE replay_of_novel_id IS NOT NULL",
+                NovelDatabaseHelper.snapshotDeleteReplayCopiesSql());
+        assertEquals("SELECT 1 FROM novels WHERE replay_of_novel_id IS NOT NULL LIMIT 1",
+                NovelDatabaseHelper.snapshotFindReplayCopiesSql());
+        assertEquals("PRAGMA integrity_check", NovelDatabaseHelper.snapshotIntegrityCheckSql());
+    }
+
+    @Test
+    public void canonicalTitleAndUrlLookupsExcludeReplayRows() {
+        assertEquals("(title = ?) AND replay_of_novel_id IS NULL",
+                NovelDatabaseHelper.canonicalRowsOnly("title = ?"));
+        assertEquals("(url = ?) AND replay_of_novel_id IS NULL",
+                NovelDatabaseHelper.canonicalRowsOnly("url = ?"));
+    }
+
+    @Test
+    public void androidRestoredCopyRemainsLinkedThroughSchemaAndNovelIdentity() {
+        String tableSql = NovelDatabaseHelper.createTableSql();
+        Novel restoredCopy = new Novel();
+        restoredCopy.setReplayOfNovelId(42L);
+        restoredCopy.setReplayStartChapterUrl("https://example.test/chapter-1");
+
+        assertTrue(tableSql.contains(
+                "replay_of_novel_id INTEGER REFERENCES novels(id) ON DELETE CASCADE"));
+        assertEquals("CREATE UNIQUE INDEX index_novels_replay_of_novel_id "
+                        + "ON novels(replay_of_novel_id)",
+                NovelDatabaseHelper.createReplayParentIndexSql());
+        assertTrue(restoredCopy.isReplayCopy());
+        assertEquals(Long.valueOf(42L), restoredCopy.getReplayOfNovelId());
+        assertEquals("https://example.test/chapter-1", restoredCopy.getReplayStartChapterUrl());
+    }
+
+    @Test
+    public void parentDeletionCascadeAndUniqueReplayParentIndexRemainInSchema() {
+        assertTrue(NovelDatabaseHelper.createTableSql().contains(
+                "REFERENCES novels(id) ON DELETE CASCADE"));
+        assertTrue(NovelDatabaseHelper.createReplayParentIndexSql().startsWith(
+                "CREATE UNIQUE INDEX "));
+        assertTrue(NovelDatabaseHelper.createReplayParentIndexSql().contains(
+                "ON novels(replay_of_novel_id)"));
+    }
+
+    @Test
+    public void driveRestoreUsesWritableMigrationPathBeforeIntegrityVerification()
+            throws Exception {
+        List<String> calls = new java.util.ArrayList<>();
+
+        boolean valid = NovelDatabaseHelper.migrateThenVerify(
+                new NovelDatabaseHelper.RestoreDatabaseValidation() {
+                    @Override
+                    public void migrate() {
+                        calls.add("writable-migration");
+                    }
+
+                    @Override
+                    public boolean verifyIntegrity() {
+                        calls.add("integrity-verification");
+                        return true;
+                    }
+                });
+
+        assertTrue(valid);
+        assertEquals(java.util.Arrays.asList("writable-migration", "integrity-verification"),
+                calls);
     }
 }
