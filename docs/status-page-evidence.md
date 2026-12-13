@@ -99,3 +99,10 @@ Replaces the "No increment" lines of the Logging, Observability, Security, Backu
 | --- | --- | --- |
 | Header | Describes code at base `405cb7e`. | `git log`: last implementation commit of chg_lightnovelreader_023. |
 | Open checks | Auto-play chains through the service; unit-tested only. | `openspec/specs/exoplayer-playback/spec.md`, requirement "Reader-owned revision-bound next-chapter handoff". |
+
+## Update 2026-12-12, chg_lightnovelreader_024
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `2707380`. | `git log`: last implementation commit of chg_lightnovelreader_024. |
+| Open checks | Replay copies exist in the library but cannot be opened until the reader slice; unit-tested only. | `openspec/specs/replay-copy-library/spec.md`. |

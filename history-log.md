@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-12 chg_lightnovelreader_024: replay copy data model and library (slice A)
 - 2026-12-12 chg_lightnovelreader_023: auto-play keeps going chapter after chapter (service-owned prefetch)
 - 2026-12-12 increment plan (task 6b1bcfaddff15c102fb6900a)
 - 2026-12-12 chg_lightnovelreader_022: stale auto-advance spec scenario reworded
@@ -26,6 +27,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-12 chg_lightnovelreader_024: replay copy data model and library (slice A)
+
+Commits `403bb0e` to `2707380`; Akasha `6b1d7708ebaf4ed0511870f5` (slice A of the replay copy, parent `6b1d7704ebaf4ed0511870f4`). Full Talaria with a director (88-B method), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. Jean, 2026-12-12 10:18 CST: "we need to think of a way for me to have multiple copies of the same novel in the app: like one canonical copy that keeps wherever I was in the story chapter #, and another one that I can start over to hear the voice work done so those chapters don't get mixed"; the Strategist decided the product questions (S24): starts at chapter 1, one copy per novel, Start over resets, not backed up or exported, label "<title> (replay)". Delivered: database version 5 (linked copy row, foreign keys, unique parent index), library create, Start over and delete actions, isolation from title-based lookups and writers, and the bootstrap sync skipping copy rows. Not delivered by design: opening a copy (slice B), the playback service identity (C), export and backup handling (D). The Overlord sent back one Spec defect: a delta for the frozen never-committed bulk-reading-list-sync spec, removed before approval. The reviewer found a Design gap on foreign keys and on chapter 1 resolution (fixed) and a Task correction record (fixed).
+
+Proof: server2 run `9a3cbf00-d996-441a-adef-32340593716e` on `2707380`: 315 of 315, none excluded. Device behaviour is unverified; phone checks are in T007.
 
 ## 2026-12-12 chg_lightnovelreader_023: auto-play keeps going chapter after chapter
 
