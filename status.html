@@ -24,7 +24,7 @@
 <main>
   <header>
     <h1>LightNovelReader</h1>
-    <p class="meta">Project status · updated 2026-12-12 · describes code at base <code>60691b8</code></p>
+    <p class="meta">Project status · updated 2026-12-13 · describes code at base <code>5465055</code></p>
     <p>The name describes an app for reading light novels. This is the writer’s reading of the name.</p>
   </header>
 
@@ -70,6 +70,7 @@
     <ul>
       <li>Checked on an emulator 2026-12-11, not on the Pixel: the next cached chapter plays when one ends.</li>
       <li>A library novel can have one replay copy ("&lt;title&gt; (replay)") that is created, reset and deleted from the long-press menu; it opens at a starting chapter the user picks the first time and saves only to its own row, and nothing has been tried on a device: <code>6b1d7708ebaf4ed0511870f5</code>.</li>
+      <li>Replay copies are left out of the JSON export and the Google Drive backup, and a Drive restore says so; Android's own device backup may still carry them (they come back as linked copies). Unit-tested only, and the tests do not run SQLite: the filtered backup, a restored copy and an old Drive backup's upgrade need a phone check: <code>6b1d7713ebaf4ed0511870f8</code>.</li>
       <li>Leaving the reader no longer ends playing audio (unit-tested only; not tried on a device): <code>6b125be45eedd0536cf955e0</code>.</li>
       <li>Headphone next and previous keys skip 30 seconds (checked by unit tests only, not on a headset or car). Car on-screen next/previous stay unavailable by design.</li>
       <li>Auto-play now chains chapter after chapter through the playback service, the saved position follows it and a recreated reader opens on it; a visible reader still shows its loaded chapter (unit-tested only; not tried on a device): <code>6b1224e782579c0b8b0226c9</code>.</li>

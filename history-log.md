@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-13 chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup (slice D)
 - 2026-12-12 chg_lightnovelreader_026: the reader opens and saves a replay copy (slice B)
 - 2026-12-12 chg_lightnovelreader_024: replay copy data model and library (slice A)
 - 2026-12-12 chg_lightnovelreader_023: auto-play keeps going chapter after chapter (service-owned prefetch)
@@ -28,6 +29,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-13 chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup (slice D)
+
+Commits `d8657b2` to `5465055` (code `d8657b2`, `6e8e07a`, `47b0cf1`, `58167ba`; test fix `4684839`); Akasha `6b1d7713ebaf4ed0511870f8` (slice D of the replay copy, parent `6b1d7704ebaf4ed0511870f4`). Full Talaria with a director (88-B method), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist ordered D before C (11:10 PM CST 2026-12-12) and accepted the Overlord's ruling that Android's own device backup is not filtered (it copies the database file; rows cannot be excluded by rule; a filtering backup agent is out of scope), adding the requirement that a copy restored that way stays a linked copy. Two Overlord rulings on the way: the Design's first verification plan used Robolectric, which cannot run on the offline, checksum-pinned server2 route, so it was redesigned onto fakes, real temporary files and exact SQL strings (the reviewer had already approved it; the Overlord caught it before the director ran); and after the first server2 run the one failing documentation test (a README phrase mismatch, 356 of 357 passed) got a one-phrase test fix. Process notes: a `pkill -f` of the Overlord's own director guard let the director run unguarded for about two minutes (it posted nothing and the phase did not move); the Implementation handoff first paused on a PINGING_JEAN because the sealed `tasks.md` had unchecked boxes, ruled as checkbox-only changes with the ownership capture re-run afterwards.
+
+Proof: server2 run `3b5b9e61-40f6-48ed-a40d-717de762c235` on `5465055`: 357 of 357, none excluded (an earlier run `1f6f1da7-2fa2-4f4e-8122-28ffec027d5b` on `1adbf22` failed one test, 356 of 357). The suite does not execute SQLite; filtered snapshot contents, a restored copy, the cascade and an old Drive backup's upgrade are phone checks (T007). Device behaviour is unverified.
 
 ## 2026-12-12 chg_lightnovelreader_026: the reader opens and saves a replay copy (slice B)
 

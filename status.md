@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-12 (chg_lightnovelreader_026: the reader opens and saves a replay copy)
-**Anchor:** main @ 60691b8
+**Last updated:** 2026-12-13 (chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup)
+**Anchor:** main @ 5465055
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-12: 334 of 334, none excluded, commit 60691b8, run `63930782-21f1-41cc-9daf-789eb6fd979a`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-13: 357 of 357, none excluded, commit 5465055, run `3b5b9e61-40f6-48ed-a40d-717de762c235`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,9 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Replay copies stay out of backups (`chg_lightnovelreader_027`, Full Talaria, 5465055, Akasha `6b1d7713ebaf4ed0511870f8`, slice D of the replay copy, archived as
+`openspec/changes/archive/2026-12-13-replay-copy-backup-exclusion/`): the JSON export no longer writes a replay copy (it is chosen by its link to the original novel, not by its title), and the JSON import skips and counts any row whose title ends in the exact text " (replay)" (Settings shows both counts), so an old or edited file cannot turn a copy into an ordinary novel or overwrite one. The Google Drive backup uploads a temporary copy of the database file with the replay rows removed (the live database is not touched; the temporary copy is checked and then deleted whether the upload works or not). After a Drive restore the app opens the restored file through the normal upgrade path first, so a backup from before database version 5 still restores, and then says: "New Google Drive backups omit replay copies. Older backups may still include them; you can recreate missing copies from the Library menu." Android's own device backup is NOT filtered (it copies the database file; no row rule exists, and a filtering backup agent was left out on purpose, S24 amended by the Reading and media Strategist): a copy that returns that way is still linked to its original novel. Unit-tested on server2 (357 of 357); the tests check the filtering logic and the exact SQL text, NOT SQLite itself: the filtered snapshot's contents, a restored copy, the cascade delete and an old Drive backup's upgrade are covered only by phone checks (T007). Not tried on a device. Before it:
 
 Replay copy in the reader (`chg_lightnovelreader_026`, Full Talaria, 60691b8, Akasha `6b1d770cebaf4ed0511870f6`, slice B of the replay copy, archived as
 `openspec/changes/archive/2026-12-13-replay-copy-reader-identity/`): a replay copy can now be opened. The first time it is opened, the library asks for the starting chapter (the original novel's current chapter is offered, or paste a link), and the copy remembers it (database version 6); Start over returns to that chapter with no network call. Reading in a copy saves only to the copy's own row: it never uses the shared position files, the server sync, the cloud backup or the original novel's notes, and it clears the playback service's waiting next chapter before loading, so a copy never auto-advances (that is slice C). Unit-tested on server2 (334 of 334); not tried on a device. A first version of this change was retired and relaunched because two untracked report files its baseline tracked were edited (the reports now live outside the repository). Before it:
@@ -133,9 +136,8 @@ foundation; playback speed picker; reading-list bootstrap sync.
 | --- | --- | --- |
 | 1 | Recheck the 0:00 display after re-creating the reader `6b1ce18ea46ab8e979b1cba6` | blocked by `6b1ba894b8214b1d887422b6` |
 | 2 | T007 MVP acceptance by Jean `6b1224e782579c0b8b0226c9` | blocked by `6b1ba894b8214b1d887422b6` |
-| 3 | Replay copy D: copies are not exported or backed up and are recreated after a restore `6b1d7713ebaf4ed0511870f8` | unblocked; next |
-| 4 | Replay copy C: the playback service carries the copy identity `6b1d770febaf4ed0511870f7` | unblocked |
-| 5 | Paused by Jean 2026-12-12 6:53 PM CST until after D: auto-play restart after a skip `6b1dc9a7b9ffab8c3104b01d` and the queue and progress line (S2) `6b1d6bf85533424b9ee90382` | paused |
+| 3 | Replay copy C: the playback service carries the copy identity `6b1d770febaf4ed0511870f7` | unblocked; next |
+| 4 | Paused (Jean 2026-12-12 6:53 PM CST); the Reading and media Strategist asked to be asked first (11:10 PM CST): auto-play restart after a skip `6b1dc9a7b9ffab8c3104b01d` and the queue and progress line (S2) `6b1d6bf85533424b9ee90382` | paused |
 
 ## Findings and risks
 
