@@ -37,6 +37,8 @@
     <string name="replay_copy_reader_error">This replay copy cannot be opened right now.</string>
     <string name="replay_copy_service_error">The playback service could not be connected, so the replay copy was not opened.</string>
     <string name="replay_copy_notes_unavailable">Notes are unavailable for replay copies.</string>
+    <string name="json_import_counts">Imported %1$d novels; skipped %2$d replay-labeled entries.</string>
+    <string name="drive_restore_success">New Google Drive backups omit replay copies. Older backups may still include them; you can recreate missing copies from the Library menu.</string>
 
     <string name="hello_first_fragment">Hello first fragment</string>
     <string name="hello_second_fragment">Hello second fragment. Arg: %1$s</string>

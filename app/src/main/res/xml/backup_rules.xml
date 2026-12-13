@@ -2,6 +2,9 @@
    Cloud backup is deliberately kept on. With no include or exclude rules,
    Android includes the default backup domains and nothing is excluded today.
    This preserves the app's locally stored reading library and preferences.
+   Android backs up the database file, so its rules cannot exclude replay rows.
+   A returned replay copy retains its parent and remembered start and remains usable.
+   JSON and Google Drive backups omit replay copies; no custom BackupAgent filters rows.
    Whether a real restore brings back each item has not been verified.
 -->
 <full-backup-content>

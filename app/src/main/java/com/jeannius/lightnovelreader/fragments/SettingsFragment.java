@@ -36,6 +36,7 @@ import com.jeannius.lightnovelreader.tts.TtsProviderManager;
 import com.jeannius.lightnovelreader.tts.TtsServerConfig;
 import com.jeannius.lightnovelreader.utils.BackupHelper;
 import com.jeannius.lightnovelreader.utils.CloudBackupManager;
+import com.jeannius.lightnovelreader.utils.ReplayCopyBackupPolicy;
 
 import org.json.JSONException;
 
@@ -314,9 +315,10 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
     
     private void importLibrary(Uri uri) {
         try {
-            int count = BackupHelper.importFromJson(requireContext(), uri);
-            Toast.makeText(requireContext(), 
-                    "Imported " + count + " novel" + (count != 1 ? "s" : ""), 
+            ReplayCopyBackupPolicy.ImportCounts counts = BackupHelper.importFromJson(
+                    requireContext(), uri);
+            Toast.makeText(requireContext(), getString(R.string.json_import_counts,
+                    counts.getImportedCount(), counts.getSkippedReplayLabelCount()),
                     Toast.LENGTH_SHORT).show();
         } catch (IOException | JSONException e) {
             Toast.makeText(requireContext(), "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -528,7 +530,9 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
                 requireActivity().runOnUiThread(() -> {
                     if (!isAdded()) return;
                     progressDialog.dismiss();
-                    Toast.makeText(requireContext(), "Restore completed successfully", Toast.LENGTH_SHORT).show();
+                    clearTransientReaderNavigation();
+                    Toast.makeText(requireContext(), R.string.drive_restore_success,
+                            Toast.LENGTH_LONG).show();
                 });
             }
 
@@ -551,6 +555,11 @@ public class SettingsFragment extends Fragment implements OnBlockedStringSetUpda
                 });
             }
         });
+    }
+
+    private void clearTransientReaderNavigation() {
+        getParentFragmentManager().popBackStackImmediate(null,
+                androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE);
     }
     
     @Override
