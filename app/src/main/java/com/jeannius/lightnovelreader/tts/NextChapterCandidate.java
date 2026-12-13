@@ -2,6 +2,8 @@ package com.jeannius.lightnovelreader.tts;
 
 /** A prefetched chapter tied to the exact cached audio revision that was confirmed. */
 public final class NextChapterCandidate {
+    /** Zero identifies canonical playback; positive values identify replay-copy rows. */
+    public final long replayCopyId;
     public final String sourceChapterUrl;
     public final String chapterUrl;
     public final String cacheKey;
@@ -18,10 +20,24 @@ public final class NextChapterCandidate {
                                 String parsedTitleAndHost, String chapterTitle,
                                 String previousNeighborUrl, String nextNeighborUrl,
                                 String notificationTitle, String notificationText) {
+        this(sourceChapterUrl, chapterUrl, cacheKey, cacheSnapshot, parsedTitleAndHost,
+                chapterTitle, previousNeighborUrl, nextNeighborUrl, notificationTitle,
+                notificationText, 0L);
+    }
+
+    public NextChapterCandidate(String sourceChapterUrl, String chapterUrl, String cacheKey,
+                                AudioCacheManager.CacheSnapshot cacheSnapshot,
+                                String parsedTitleAndHost, String chapterTitle,
+                                String previousNeighborUrl, String nextNeighborUrl,
+                                String notificationTitle, String notificationText,
+                                long replayCopyId) {
         if (isBlank(sourceChapterUrl) || isBlank(chapterUrl) || isBlank(cacheKey)
-                || cacheSnapshot == null || !cacheKey.equals(cacheSnapshot.key)) {
-            throw new IllegalArgumentException("candidate requires matching chapter and cache data");
+                || cacheSnapshot == null || !cacheKey.equals(cacheSnapshot.key)
+                || replayCopyId < 0L) {
+            throw new IllegalArgumentException(
+                    "candidate requires matching chapter, cache data, and identity");
         }
+        this.replayCopyId = replayCopyId;
         this.sourceChapterUrl = sourceChapterUrl;
         this.chapterUrl = chapterUrl;
         this.cacheKey = cacheKey;

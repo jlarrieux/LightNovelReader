@@ -40,6 +40,7 @@ import com.jeannius.lightnovelreader.SaverLoaderUtils;
 import com.jeannius.lightnovelreader.R;
 import com.jeannius.lightnovelreader.database.NovelDatabaseHelper;
 import com.jeannius.lightnovelreader.model.Novel;
+import com.jeannius.lightnovelreader.sync.ChapterLabelExtractor;
 import com.jeannius.lightnovelreader.sync.ReadingPositionRepository;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -98,6 +99,10 @@ public class TtsPlaybackService extends Service {
     private long latestPreparationRequestId;
     private String currentChapterUrl;
     private String currentCacheKey;
+    private Long boundReaderReplayCopyId;
+    private boolean readerIdentityBound;
+    private Long playingReplayCopyId;
+    private Long pendingManualPlaybackReplayCopyId;
     private NextChapterCandidate nextChapterCandidate;
     private NextChapterCandidate pendingReadingPositionCandidate;
     private AudioCacheManager audioCacheManager;
@@ -216,6 +221,10 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(progressUpdateRunnable);
         handler.removeCallbacks(timedSleepRunnable);
         pendingReadingPositionCandidate = null;
+        pendingManualPlaybackReplayCopyId = null;
+        playingReplayCopyId = null;
+        onReaderUnbound();
+        boundReaderReplayCopyId = null;
         shutdownServicePrefetcher();
         clearCurrentMediaItem();
         if (notificationControllerFuture != null) {
@@ -253,9 +262,15 @@ public class TtsPlaybackService extends Service {
             serviceStarted = false;
             stopSelf();
         }
+        onReaderUnbound();
         // A started playback service remains alive after its last reader unbinds. An
-        // unstarted, unbound service is left to Android's normal destruction path.
+        // unstarted, unbound service is left to Android's normal destruction path. Keep the
+        // last reader and playing identities so service-owned work remains identity-bound.
         return super.onUnbind(intent);
+    }
+
+    void onReaderUnbound() {
+        readerIdentityBound = false;
     }
 
     @Override
@@ -370,6 +385,11 @@ public class TtsPlaybackService extends Service {
     public boolean play(String chapterUrl, String cacheKey, long requestId) {
         PlaybackServiceLifecycle.State current = lifecycleState();
         if (!PlaybackServiceLifecycle.acceptsPreparation(current, requestId)) return false;
+        if (!readerIdentityBound || boundReaderReplayCopyId == null) {
+            Log.w(TAG, "play() refused until a reader identity is installed");
+            cancelPlaybackPreparation(requestId);
+            return false;
+        }
         if (audioCacheManager == null) {
             Log.w(TAG, "play() called but audioCacheManager is null");
             cancelPlaybackPreparation(requestId);
@@ -401,7 +421,8 @@ public class TtsPlaybackService extends Service {
 
         cancelServicePrefetch();
         if (nextChapterCandidate != null
-                && !nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)) {
+                && (!nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)
+                || nextChapterCandidate.replayCopyId != boundReaderReplayCopyId)) {
             nextChapterCandidate = null;
         }
 
@@ -411,6 +432,8 @@ public class TtsPlaybackService extends Service {
 
         currentChapterUrl = chapterUrl;
         currentCacheKey = cacheKey;
+        playingReplayCopyId = null;
+        pendingManualPlaybackReplayCopyId = boundReaderReplayCopyId;
         pendingReadingPositionCandidate = null;
 
         try {
@@ -463,6 +486,8 @@ public class TtsPlaybackService extends Service {
         clearCurrentMediaItem();
         currentChapterUrl = null;
         currentCacheKey = null;
+        playingReplayCopyId = null;
+        pendingManualPlaybackReplayCopyId = null;
         pendingReadingPositionCandidate = null;
         fireStateChanged(TtsPlaybackState.STOPPED, null);
         if (preparationRequestId != null) {
@@ -524,21 +549,61 @@ public class TtsPlaybackService extends Service {
             shutdownServicePrefetcher();
             nextChapterCandidate = null;
             pendingReadingPositionCandidate = null;
+            playingReplayCopyId = null;
+            pendingManualPlaybackReplayCopyId = null;
         }
         this.audioCacheManager = manager;
     }
 
+    /** Installs the identity of the currently bound reader after invalidating stale work. */
+    public boolean bindReaderIdentity(long replayCopyId) {
+        if (replayCopyId < 0L) return false;
+        boolean changed = boundReaderReplayCopyId == null
+                || boundReaderReplayCopyId != replayCopyId;
+        if (changed) clearNextChapterCandidate();
+        boundReaderReplayCopyId = replayCopyId;
+        readerIdentityBound = true;
+        return true;
+    }
+
+    @Nullable
+    public Long getPlayingReplayCopyId() {
+        return playingReplayCopyId;
+    }
+
     public boolean setNextChapterCandidate(NextChapterCandidate candidate) {
+        return acceptNextChapterCandidate(candidate, false);
+    }
+
+    boolean setServiceOwnedNextChapterCandidate(NextChapterCandidate candidate) {
+        return acceptNextChapterCandidate(candidate, true);
+    }
+
+    private boolean acceptNextChapterCandidate(NextChapterCandidate candidate,
+                                               boolean serviceOwned) {
         if (candidate == null || audioCacheManager == null
                 || !audioCacheManager.isCurrent(candidate.cacheSnapshot)) {
             return false;
         }
+        if (!matchesPlaybackIdentity(candidate, serviceOwned)) return false;
         if (playbackState != TtsPlaybackState.STOPPED && currentChapterUrl != null
                 && !currentChapterUrl.equals(candidate.sourceChapterUrl)) {
             return false;
         }
         nextChapterCandidate = candidate;
         return true;
+    }
+
+    private boolean matchesPlaybackIdentity(NextChapterCandidate candidate,
+                                            boolean serviceOwned) {
+        if (playingReplayCopyId == null || playingReplayCopyId != candidate.replayCopyId) {
+            return false;
+        }
+        if (readerIdentityBound) {
+            return boundReaderReplayCopyId != null
+                    && boundReaderReplayCopyId == candidate.replayCopyId;
+        }
+        return serviceOwned;
     }
 
     public void clearNextChapterCandidate() {
@@ -612,15 +677,22 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
         shutdownServicePrefetcher();
+        boolean keepCandidate = preserveCurrentNextChapterCandidate
+                && nextChapterCandidate != null
+                && audioCacheManager != null
+                && audioCacheManager.isCurrent(nextChapterCandidate.cacheSnapshot)
+                && playingReplayCopyId != null
+                && nextChapterCandidate.replayCopyId == playingReplayCopyId
+                && (!readerIdentityBound || (boundReaderReplayCopyId != null
+                && nextChapterCandidate.replayCopyId == boundReaderReplayCopyId));
         clearCurrentMediaItem();
         playbackState = TtsPlaybackState.STOPPED;
         currentChapterUrl = null;
         currentCacheKey = null;
+        playingReplayCopyId = null;
+        pendingManualPlaybackReplayCopyId = null;
         pendingReadingPositionCandidate = null;
-        if (!preserveCurrentNextChapterCandidate
-                || nextChapterCandidate == null
-                || audioCacheManager == null
-                || !audioCacheManager.isCurrent(nextChapterCandidate.cacheSnapshot)) {
+        if (!keepCandidate) {
             nextChapterCandidate = null;
         }
         handler.removeCallbacks(progressUpdateRunnable);
@@ -710,7 +782,11 @@ public class TtsPlaybackService extends Service {
         isSleepTimerEndOfChapter = false;
         NextChapterCandidate candidate = nextChapterCandidate;
         boolean sourceMatches = candidate != null
-                && candidate.sourceChapterUrl.equals(currentChapterUrl);
+                && candidate.sourceChapterUrl.equals(currentChapterUrl)
+                && playingReplayCopyId != null
+                && candidate.replayCopyId == playingReplayCopyId
+                && (!readerIdentityBound || (boundReaderReplayCopyId != null
+                && candidate.replayCopyId == boundReaderReplayCopyId));
         boolean shouldAdvance = naturalEnd
                 ? ChapterAutoAdvancePolicy.shouldAdvanceOnNaturalEnd(
                         endOfChapterSleep, candidate != null, sourceMatches)
@@ -751,6 +827,8 @@ public class TtsPlaybackService extends Service {
             nextChapterCandidate = null;
             currentChapterUrl = nextUrl;
             currentCacheKey = nextKey;
+            playingReplayCopyId = null;
+            pendingManualPlaybackReplayCopyId = null;
             novelTitle = candidate.notificationTitle != null
                     && !candidate.notificationTitle.isEmpty()
                     ? candidate.notificationTitle : "Light Novel Reader";
@@ -774,6 +852,17 @@ public class TtsPlaybackService extends Service {
 
     /** Persists a candidate after the service confirms that it actually started playing. */
     protected void onReadingPositionAdvanced(NextChapterCandidate candidate) {
+        if (candidate.replayCopyId > 0L) {
+            String chapterLabel = ChapterLabelExtractor.extractChapterFromTitle(
+                    candidate.parsedTitleAndHost);
+            int rows = saveReplayCopyPosition(candidate.replayCopyId, candidate.chapterUrl,
+                    chapterLabel, System.currentTimeMillis(), candidate.previousNeighborUrl,
+                    candidate.nextNeighborUrl);
+            if (rows == 0) {
+                Log.w(TAG, "Replay-copy row is missing; position save skipped");
+            }
+            return;
+        }
         ReadingPositionRepository repository = readingPositionRepository;
         if (repository == null) {
             repository = ReadingPositionRepository.getInstance(getApplicationContext());
@@ -781,6 +870,18 @@ public class TtsPlaybackService extends Service {
         }
         repository.saveReadingPosition(candidate.chapterUrl, candidate.parsedTitleAndHost,
                 candidate.previousNeighborUrl, candidate.nextNeighborUrl, null);
+    }
+
+    protected int saveReplayCopyPosition(long replayCopyId, String chapterUrl,
+                                         String chapterLabel, long lastReadDate,
+                                         String previousChapterUrl, String nextChapterUrl) {
+        android.content.Context appContext = getApplicationContext();
+        if (appContext == null) {
+            throw new IllegalStateException("application context is unavailable");
+        }
+        return NovelDatabaseHelper.getInstance(appContext).saveReplayCopyPosition(
+                replayCopyId, chapterUrl, chapterLabel, lastReadDate,
+                previousChapterUrl, nextChapterUrl);
     }
 
     private void startServicePrefetchAfterAdvance(NextChapterCandidate playingCandidate) {
@@ -809,6 +910,7 @@ public class TtsPlaybackService extends Service {
             cancelServicePrefetch();
             long generation = servicePrefetchGeneration;
             owner.prefetch(currentChapterUrl, nextLink, notificationTitle, synonyms, blocklist,
+                    playingCandidate.replayCopyId,
                     candidate -> handler.post(() -> {
                         if (servicePrefetcher != owner
                                 || servicePrefetchGeneration != generation
@@ -817,7 +919,7 @@ public class TtsPlaybackService extends Service {
                                 || !currentChapterUrl.equals(candidate.sourceChapterUrl)) {
                             return;
                         }
-                        setNextChapterCandidate(candidate);
+                        setServiceOwnedNextChapterCandidate(candidate);
                     }));
         } catch (RuntimeException error) {
             Log.w(TAG, "Unable to prefetch the next chapter: "
@@ -1091,18 +1193,24 @@ public class TtsPlaybackService extends Service {
         @Override
         public void onIsPlayingChanged(boolean isPlaying) {
             if (isPlaying) {
-                fireStateChanged(TtsPlaybackState.PLAYING, currentChapterUrl);
                 NextChapterCandidate candidate = pendingReadingPositionCandidate;
+                boolean startedCandidate = candidate != null
+                        && candidate.chapterUrl.equals(currentChapterUrl);
                 if (candidate != null) {
                     pendingReadingPositionCandidate = null;
-                    if (candidate.chapterUrl.equals(currentChapterUrl)) {
-                        try {
-                            onReadingPositionAdvanced(candidate);
-                        } catch (RuntimeException error) {
-                            Log.w(TAG, "Unable to save auto-advanced reading position", error);
-                        }
-                        startServicePrefetchAfterAdvance(candidate);
+                    if (startedCandidate) playingReplayCopyId = candidate.replayCopyId;
+                } else if (pendingManualPlaybackReplayCopyId != null) {
+                    playingReplayCopyId = pendingManualPlaybackReplayCopyId;
+                    pendingManualPlaybackReplayCopyId = null;
+                }
+                fireStateChanged(TtsPlaybackState.PLAYING, currentChapterUrl);
+                if (startedCandidate) {
+                    try {
+                        onReadingPositionAdvanced(candidate);
+                    } catch (RuntimeException error) {
+                        Log.w(TAG, "Unable to save auto-advanced reading position", error);
                     }
+                    startServicePrefetchAfterAdvance(candidate);
                 }
                 handler.removeCallbacks(progressUpdateRunnable);
                 handler.post(progressUpdateRunnable);

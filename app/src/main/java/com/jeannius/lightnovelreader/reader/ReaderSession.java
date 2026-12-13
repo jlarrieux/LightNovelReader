@@ -67,12 +67,16 @@ public final class ReaderSession {
         return replayCopySession && serviceBound && !candidateClearPending;
     }
 
-    public boolean shouldAcceptPrefetchedCandidate() {
-        return !replayCopySession;
+    public boolean shouldAcceptPrefetchedCandidate(long candidateReplayCopyId) {
+        return candidateReplayCopyId == replayCopyId;
     }
 
-    public boolean shouldDeliverPrefetchedCandidate(boolean serviceBound) {
-        return !replayCopySession && serviceBound;
+    public boolean shouldDeliverPrefetchedCandidate(boolean serviceBound,
+                                                   long candidateReplayCopyId,
+                                                   Long playingReplayCopyId) {
+        return serviceBound && shouldAcceptPrefetchedCandidate(candidateReplayCopyId)
+                && playingReplayCopyId != null
+                && playingReplayCopyId == candidateReplayCopyId;
     }
 
     public boolean shouldSaveCanonicalPosition() {

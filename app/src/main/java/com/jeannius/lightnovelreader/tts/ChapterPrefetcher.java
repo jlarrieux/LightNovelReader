@@ -45,7 +45,17 @@ public class ChapterPrefetcher {
     public void prefetch(String sourceChapterUrl, String nextLink, String notificationTitle,
                          Set<String> synonyms, Set<String> blocklist,
                          Consumer<NextChapterCandidate> onCandidate) {
+        prefetch(sourceChapterUrl, nextLink, notificationTitle, synonyms, blocklist,
+                0L, onCandidate);
+    }
+
+    public void prefetch(String sourceChapterUrl, String nextLink, String notificationTitle,
+                         Set<String> synonyms, Set<String> blocklist, long replayCopyId,
+                         Consumer<NextChapterCandidate> onCandidate) {
         if (nextLink == null || nextLink.isEmpty()) return;
+        if (replayCopyId < 0L) {
+            throw new IllegalArgumentException("replayCopyId must not be negative");
+        }
 
         cancelPrefetch();
         int gen = generation.incrementAndGet();
@@ -58,7 +68,7 @@ public class ChapterPrefetcher {
         activeFuture = prefetchExecutor.submit(() -> {
             try {
                 runPipeline(gen, sourceChapterUrl, nextLink, notificationTitle,
-                        synonyms, blocklist, onCandidate);
+                        synonyms, blocklist, replayCopyId, onCandidate);
             } catch (CancellationException ignored) {
                 // Cancellation is expected when the reader moves to another chapter.
             } catch (Exception e) {
@@ -69,7 +79,7 @@ public class ChapterPrefetcher {
 
     private void runPipeline(int gen, String sourceChapterUrl, String nextLink,
                              String notificationTitle, Set<String> synonyms,
-                             Set<String> blocklist,
+                             Set<String> blocklist, long replayCopyId,
                              Consumer<NextChapterCandidate> onCandidate) throws Exception {
         if (generation.get() != gen) return;
 
@@ -106,7 +116,8 @@ public class ChapterPrefetcher {
                     NextChapterCandidate candidate = new NextChapterCandidate(
                             sourceChapterUrl, nextLink, key, confirmedSnapshot,
                             response.getTitleAndHost(), response.chapterTitle,
-                            response.prev, response.next, notificationTitle, nextLink);
+                            response.prev, response.next, notificationTitle, nextLink,
+                            replayCopyId);
                     onCandidate.accept(candidate);
                 }
             }

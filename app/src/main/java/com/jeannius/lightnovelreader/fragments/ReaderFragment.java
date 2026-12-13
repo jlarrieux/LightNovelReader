@@ -190,6 +190,23 @@ public class ReaderFragment extends Fragment {
                 }
             }
             playbackService.setAudioCacheManager(TtsJobClient.getInstance(requireContext()).getAudioCacheManager());
+            boolean identityAcknowledged = false;
+            try {
+                identityAcknowledged = playbackService.bindReaderIdentity(
+                        readerSession.getReplayCopyId());
+                if (clearServiceCandidateOnBind) {
+                    playbackService.clearNextChapterCandidate();
+                    clearServiceCandidateOnBind = false;
+                }
+            } catch (RuntimeException error) {
+                JeanniusLogger.log("ReaderFragment: Unable to install playback identity: "
+                        + error.getClass().getSimpleName());
+            }
+            if (replayCopySession) {
+                replayCopyCandidateCleared = identityAcknowledged;
+                if (identityAcknowledged) continueReplayCopyAfterCandidateClear();
+                else showReplayCopyError(R.string.replay_copy_service_error);
+            }
             // Drain any uncommitted picker speed before reading getSpeed, so the label
             // reflects the freshly-applied value rather than the service's prior speed.
             if (pendingPickerSpeed != null) {
@@ -199,25 +216,16 @@ public class ReaderFragment extends Fragment {
             if (speedButton != null) {
                 speedButton.setText(TtsPlaybackService.formatSpeed(playbackService.getSpeed()));
             }
-            if (clearServiceCandidateOnBind) {
-                try {
-                    playbackService.clearNextChapterCandidate();
-                    clearServiceCandidateOnBind = false;
-                    if (replayCopySession) {
-                        replayCopyCandidateCleared = true;
-                        continueReplayCopyAfterCandidateClear();
-                    }
-                } catch (RuntimeException error) {
-                    if (replayCopySession) {
-                        showReplayCopyError(R.string.replay_copy_service_error);
-                    }
-                }
-            }
             playbackStateListener = new PlaybackStateListener() {
                 @Override
                 public void onPlaybackStateChanged(TtsPlaybackState state, String chapterUrl) {
                     if (!isAdded()) return;
-                    requireActivity().runOnUiThread(() -> updatePlaybackUI(state, chapterUrl));
+                    requireActivity().runOnUiThread(() -> {
+                        updatePlaybackUI(state, chapterUrl);
+                        if (state == TtsPlaybackState.PLAYING) {
+                            deliverPendingCandidateToService();
+                        }
+                    });
                 }
                 @Override
                 public void onPlaybackProgressChanged(String chapterUrl, long positionMs, long durationMs) {
@@ -341,7 +349,6 @@ public class ReaderFragment extends Fragment {
         if (replayCopySession) {
             chapterHandoff.invalidate();
             if (prefetcher != null) prefetcher.cancelPrefetch();
-            invalidateServicePrefetchForContextChange();
             continueReplayCopyAfterCandidateClear();
         }
         boolean bindingRequested = requestPlaybackServiceBinding();
@@ -674,7 +681,6 @@ public class ReaderFragment extends Fragment {
         replayCopyStateReady = savedInstanceState == null;
         chapterHandoff.invalidate();
         if (prefetcher != null) prefetcher.cancelPrefetch();
-        clearServiceCandidateOnBind = true;
     }
 
     private void loadReplayCopyRow() {
@@ -846,7 +852,7 @@ public class ReaderFragment extends Fragment {
 
     private void offerPrefetchedCandidate(long loadGeneration,
                                           NextChapterCandidate candidate) {
-        if (!readerSession.shouldAcceptPrefetchedCandidate()) return;
+        if (!readerSession.shouldAcceptPrefetchedCandidate(candidate.replayCopyId)) return;
         if (!isAdded()) return;
         android.app.Activity activity = getActivity();
         if (activity == null) return;
@@ -859,18 +865,20 @@ public class ReaderFragment extends Fragment {
     }
 
     private void deliverPendingCandidateToService() {
-        if (!readerSession.shouldDeliverPrefetchedCandidate(serviceBound)) return;
         if (!serviceBound || playbackService == null) return;
         NextChapterCandidate candidate = chapterHandoff.pendingCandidate();
         if (candidate == null) return;
+        if (!readerSession.shouldDeliverPrefetchedCandidate(serviceBound,
+                candidate.replayCopyId, playbackService.getPlayingReplayCopyId())) return;
         long loadGeneration = chapterHandoff.pendingGeneration();
         if (!chapterHandoff.isCurrent(loadGeneration, candidate.sourceChapterUrl,
                 candidate.chapterUrl)) {
             chapterHandoff.completeDelivery(candidate);
             return;
         }
-        playbackService.setNextChapterCandidate(candidate);
-        chapterHandoff.completeDelivery(candidate);
+        if (playbackService.setNextChapterCandidate(candidate)) {
+            chapterHandoff.completeDelivery(candidate);
+        }
     }
     
     private void loadNovelContent() {
@@ -901,7 +909,7 @@ public class ReaderFragment extends Fragment {
         if (currentPlaybackRequestId != 0L) {
             failPlaybackRequest(currentPlaybackRequestId, null);
         }
-        invalidateServicePrefetchForContextChange();
+        if (!replayCopySession) invalidateServicePrefetchForContextChange();
         if (replayCopySession && !replayCopyActive) return;
         
         // Show loading spinner and hide text
@@ -972,13 +980,12 @@ public class ReaderFragment extends Fragment {
                     JeanniusLogger.log("jeannius!!! title is empty - skipping DB save until title available");
                 }
 
-                if (!replayCopySession) {
-                    chapterHandoff.setNextChapter(loadGeneration, url, nextLink);
-                }
-                if (!replayCopySession && nextLink != null && !nextLink.isEmpty()) {
+                chapterHandoff.setNextChapter(loadGeneration, url, nextLink);
+                if (nextLink != null && !nextLink.isEmpty()) {
                     ensurePrefetcher();
                     prefetcher.prefetch(url, nextLink, titleAndHost,
                             freeNovelSynonyms, blockedStringsSet,
+                            readerSession.getReplayCopyId(),
                             candidate -> offerPrefetchedCandidate(loadGeneration, candidate));
                 }
 
