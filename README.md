@@ -22,7 +22,7 @@ Light Novel Reader is an Android app that extracts clean text from light novel w
 
 ### Novel Management
 - **Library Organization**: Categorize novels by reading status
-- **Replay copies**: Create at most one replay copy for a novel, labelled `<title> (replay)`. It has a separate local chapter position, starts at Chapter 1, can be reset with Start over, and is excluded from server bootstrap sync. Deleting the copy leaves the canonical novel and its saved position intact. Until the reader-identity slice is implemented, tapping a replay copy explains that it cannot be opened yet and stays in the Library. **Real-device behavior is unverified.**
+- **Replay copies**: Create at most one replay copy for a novel, labelled `<title> (replay)`, and excluded from server bootstrap sync. On first open, choose a chapter link; the canonical row's current chapter link may be offered as a suggestion. The copy remembers that starting link, keeps its own current chapter and previous/next links by copy row ID, and Start over returns to the remembered link without a network request. Copy reading does not write the canonical position, shared position files, notes, or server sync. Manual playback can use the shared audio cache, but replay copies do not auto-advance in this slice. Deleting the copy leaves the canonical novel and its saved position intact. **Real-device behavior is unverified; nothing was compiled for this change.**
 - **Long-Press Actions**: Quick access menu for novel management
   - Mark as Completed
   - Move to Dropped
@@ -289,8 +289,8 @@ directory entry.
 Never run this generation command in the normal checkout or leave the
 temporary default-path file there.
 
-The current minimum is 315 executed, non-skipped test cases: the reviewed
-inventory contains 315 `@Test` declarations in 27 Java/Kotlin test files. The
+The current minimum is 334 executed, non-skipped test cases: the reviewed
+inventory contains 334 `@Test` declarations in 30 Java/Kotlin test files. The
 entry script checks both Gradle XML results and that source inventory. When a
 test is added, raise the committed floor to the new reviewed inventory count
 in the same change; never lower it or use exclusions to pass. The root

@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-MIN_EXECUTED_TESTS = 315
+MIN_EXECUTED_TESTS = 334
 TEST_ANNOTATION = re.compile(r'(?m)^[ \t]*@Test\b')
 
 
