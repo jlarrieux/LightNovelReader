@@ -20,10 +20,11 @@ or edited title ending in ` (replay)` overwrite or rename a canonical novel;
 the Design will choose and specify whether such a row is skipped with a count
 or imported as ordinary text.
 
-After a successful Google Drive restore, the Settings screen will tell the user
-that replay copies are not included in Drive backups and can be recreated from
-the Library menu. App-wide reading-position files and saved reader state must
-not retain references to replay copies after restore.
+After a successful Google Drive restore, the Settings screen will explain that
+new Drive backups omit replay copies, while backups created before this change
+may still restore them. Replay copies can be recreated from the Library menu.
+App-wide reading-position files and saved reader state must not retain
+references to replay copies after restore.
 
 Android's own device backup remains enabled with the existing rule elements
 unchanged. Its rules operate on database files, so Android backup may carry
