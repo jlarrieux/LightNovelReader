@@ -350,3 +350,12 @@ installed yet. The APK is debug-signed with a throwaway key generated per run,
 so it is intended for a clean install or laptop re-signing. Installing it over
 the laptop-signed app is expected to require uninstalling the existing app;
 that behavior is unverified.
+
+# Janus emulator migration declaration
+
+The named `emulator-migration` declaration pair is at
+`docker-vm-builder/declarations/emulator-migration/`. It builds the app and
+instrumentation APKs, runs `DatabaseMigrationTest` on Android 35, and writes
+`build/test-results/docker-vm-builder-executed-count.json` with the number of
+instrumentation tests actually executed. This declaration runs only on
+Janus/server2, never on the laptop.

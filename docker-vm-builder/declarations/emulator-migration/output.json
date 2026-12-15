@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "output_paths": [
+    "build/test-results/docker-vm-builder-executed-count.json",
+    "build/emu-metrics/metrics.json",
+    "build/emu-metrics/samples.jsonl",
+    "build/emu-metrics/am-instrument.log",
+    "build/emu-metrics/am-instrument.clean.log",
+    "build/emu-metrics/emulator.log",
+    "build/emu-metrics/avd-create.log",
+    "build/emu-metrics/adb-install-app.log",
+    "build/emu-metrics/adb-install-test.log",
+    "build/emu-metrics/sdk-installed.txt",
+    "build/emu-metrics/sdk-install.txt",
+    "build/emu-metrics/sdk-licenses.txt",
+    "build/emu-metrics/cmdline-tools-url.txt",
+    "build/emu-metrics/cmdline-tools-sha256-check.txt",
+    "build/emu-metrics/gradle-build-seconds.txt",
+    "build/emu-metrics/gradle-build.log",
+    "build/emu-metrics/gradle-artifacts.sha256",
+    "build/emu-metrics/apk-sha256.txt",
+    "build/emu-metrics/apt-packages.txt",
+    "build/emu-metrics/os-release.txt",
+    "build/emu-metrics/java-version.txt",
+    "build/emu-metrics/build-start.txt",
+    "build/emu-metrics/build-end.txt"
+  ]
+}

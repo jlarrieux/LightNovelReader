@@ -1,0 +1,11 @@
+FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    GRADLE_USER_HOME=/opt/gradle-home
+RUN apt-get update \
+ && apt-get install -y openjdk-17-jdk wget unzip python3 ca-certificates procps \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
+COPY . /work
+RUN bash /work/scripts/emulator/build-image.sh

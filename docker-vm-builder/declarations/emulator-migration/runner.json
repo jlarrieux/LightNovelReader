@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "dockerfile": "Dockerfile.emulator",
+  "context": ".",
+  "test_argv": ["bash", "/work/scripts/emulator/run-test.sh"],
+  "devices": ["/dev/kvm"]
+}
