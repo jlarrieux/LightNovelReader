@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-13 (chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB)
-**Anchor:** main @ 7b26706
+**Last updated:** 2026-12-14 (chg_lightnovelreader_030: a repository-owned Janus emulator fixture for DatabaseMigrationTest)
+**Anchor:** main @ 2e59e6d
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-13: 367 of 367, none excluded, commit 7b26706, run `3ebd3fc2-4477-4425-a352-86f26a4bd9a9`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-13: 367 of 367, none excluded, commit 2e59e6d, run `38f93c2b-9e0f-45df-85c7-d7f80fca4705`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,8 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Janus emulator fixture (`chg_lightnovelreader_030`, Talit hotfix, 2e59e6d, Akasha `6b204e1d868cca7db44a550c`): the named declaration pair `docker-vm-builder/declarations/emulator-migration/` with `Dockerfile.emulator` and `scripts/emulator/` builds the app and instrumentation APKs, boots an Android 35 emulator (2 GB data partition) and runs `DatabaseMigrationTest` on a Janus builder VM. The run script parses the instrumentation "OK (N tests)" line and writes the executed-count record (`/tmp/docker-vm-builder-output/build/test-results/docker-vm-builder-executed-count.json`); zero tests, a failure line or an unparseable log gives no positive count. Nine Python tests cover the parser, the declaration shape and the unchanged assemble and test routes. Not run live: no Docker, emulator or Janus run has used it yet, so no executed count above 0 exists; the first live run is coordinated with janus-99. Never runs on the laptop.
 
 APK build entry accepts a larger /tmp (`chg_lightnovelreader_029`, Talit hotfix, 7b26706, Akasha `6b1ec9b16f461d6528e0a1b3`): `scripts/assemble_debug_entry.py` used to stop unless `/tmp` was exactly 1 GiB, which the Janus builder (a 20 GiB `/tmp`) is not. It now fails only below 1 GiB, prints `ASSEMBLE_TMP_CAPACITY observed_bytes=... minimum_bytes=...` before the check, and `SERVER2_TMP_MEASUREMENTS` records the observed capacity. The exact check in `scripts/server2_test_entry.py` is unchanged, and tests pin both. This is build tooling; the Janus build of main has not been re-run, so no APK exists yet.
 

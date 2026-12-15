@@ -133,3 +133,9 @@ Replaces the "No increment" lines of the Logging, Observability, Security, Backu
 | Page location | Claim | Source |
 | --- | --- | --- |
 | Header | Describes code at base `7b26706`. | `git log`: last implementation commit of chg_lightnovelreader_029 (build tooling only; no app change). |
+
+## Update 2026-12-14, chg_lightnovelreader_030
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `2e59e6d`. | `git log`: last implementation commit of chg_lightnovelreader_030 (build tooling and a test fixture only; no app change). |

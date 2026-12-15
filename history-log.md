@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-14 chg_lightnovelreader_030: a repository-owned Janus emulator fixture for the instrumented migration test
 - 2026-12-13 chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB
 - 2026-12-13 chg_lightnovelreader_028: a replay copy auto-advances (the playback service carries the copy identity) (slice C)
 - 2026-12-13 chg_lightnovelreader_027: replay copies stay out of the JSON export and the Drive backup (slice D)
@@ -31,6 +32,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-14 chg_lightnovelreader_030: a repository-owned Janus emulator fixture for the instrumented migration test
+
+Commits `b56c380` and `2e59e6d` (closeout follows); Akasha `6b204e1d868cca7db44a550c`. Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist assigned it (2026-12-14) after janus-99 passed `DatabaseMigrationTest` on an Android 35 emulator in a Janus builder VM (Janus 4190976) and Janus added the executed-test count (Janus deb4cd6). The change adds the `emulator-migration` declaration pair, `Dockerfile.emulator`, `scripts/emulator/` (image build, run script, count parser and writer) and `tests/test_emulator_declaration.py`; the run script writes the count record itself from the instrumentation "OK (N tests)" line, at the absolute path under `/tmp/docker-vm-builder-output/` because the test container's root is read-only (janus-99's correction, which the script already met). Round 1: the reviewer found the declared build log was not copied into the outputs; fixed in round 2; reviewer and director approved the same diff. Python tests: 9 passed (one file, laptop wrapper, run by the implementer).
+
+Proof: server2 run `38f93c2b-9e0f-45df-85c7-d7f80fca4705` on `2e59e6d` (full unit suite): 367 of 367, cleanup complete, disk floor not crossed, `/tmp` peak 838377472. The Python tests and the fixture itself are not part of that suite; nothing has run the fixture on Janus yet.
 
 ## 2026-12-13 chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB
 
