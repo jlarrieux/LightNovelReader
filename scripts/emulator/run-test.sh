@@ -15,6 +15,7 @@ RUNNER='com.jeannius.lightnovelreader.v2.test/androidx.test.runner.AndroidJUnitR
 
  test -c /dev/kvm
 cp /opt/evidence/*.txt /opt/evidence/*.sha256 "$OUT/" 2>/dev/null || true
+cp /opt/evidence/gradle-build.log "$OUT/gradle-build.log"
 : > "$OUT/samples.jsonl"
 sampler() {
   while true; do
