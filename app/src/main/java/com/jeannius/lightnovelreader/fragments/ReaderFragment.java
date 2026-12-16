@@ -1740,6 +1740,7 @@ public class ReaderFragment extends Fragment {
     @Override
     public void onDestroyView() {
         playbackViewDestroyed = true;
+        handOffManualPlaybackPrefetchSource();
         cancelCachedPlayCheck();
         chapterHandoff.invalidate();
         if (currentPlaybackRequestId != 0L) {
@@ -1769,6 +1770,18 @@ public class ReaderFragment extends Fragment {
             offlineQueueLease = null;
         }
         super.onDestroyView();
+    }
+
+    private void handOffManualPlaybackPrefetchSource() {
+        if (!serviceBound || playbackService == null || currentLink == null
+                || nextLink == null || nextLink.isEmpty()) return;
+        try {
+            playbackService.setManualPlaybackPrefetchSource(
+                    currentLink, nextLink, readerSession.getReplayCopyId());
+        } catch (RuntimeException error) {
+            JeanniusLogger.log("ReaderFragment: Unable to hand off chapter prefetch source: "
+                    + error.getClass().getSimpleName());
+        }
     }
 
     @Override

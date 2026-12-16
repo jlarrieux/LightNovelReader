@@ -244,6 +244,9 @@ public class ReaderFragmentIntegrationOrderTest {
         String source = readReaderSource();
         String teardown = methodBody(source, "public void onDestroyView()",
                 "public void onDestroy()");
+        assertTrue("manual playback source is handed off before the reader owner shuts down",
+                teardown.indexOf("handOffManualPlaybackPrefetchSource()")
+                        < teardown.indexOf("prefetcher.shutdown()"));
         assertTrue(teardown.contains("prefetcher.shutdown()"));
         assertTrue(teardown.contains("offlineQueueLease.release()"));
         assertFalse("reader teardown must not cancel service-owned client futures",

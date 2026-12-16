@@ -768,6 +768,73 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     @Test
+    public void manualPlaybackPrefetchSourceIsIdentityBoundReplaceableAndClearedOnStop()
+            throws Exception {
+        ServiceFixture fixture = newServiceFixture();
+        setCurrentChapter(fixture.service, "manual", "current-key");
+        setField(fixture.service, "playbackState", TtsPlaybackState.BUFFERING);
+        assertTrue(fixture.service.bindReaderIdentity(23L));
+        setField(fixture.service, "playingReplayCopyId", 23L);
+
+        fixture.service.setManualPlaybackPrefetchSource("manual", "first-next", 23L);
+        assertEquals("first-next", getField(getField(fixture.service,
+                "manualPrefetchSource"), "nextLink"));
+        fixture.service.setManualPlaybackPrefetchSource("manual", "second-next", 23L);
+        assertEquals("second-next", getField(getField(fixture.service,
+                "manualPrefetchSource"), "nextLink"));
+
+        fixture.service.setManualPlaybackPrefetchSource("manual", "wrong-copy", 24L);
+        fixture.service.setManualPlaybackPrefetchSource("manual", "", 23L);
+        assertEquals("second-next", getField(getField(fixture.service,
+                "manualPrefetchSource"), "nextLink"));
+
+        Context appContext = mock(Context.class);
+        doReturn(appContext).when(fixture.service).getApplicationContext();
+        ChapterPrefetcher owner = mock(ChapterPrefetcher.class);
+        setField(fixture.service, "servicePrefetcher", owner);
+        Set<String> synonyms = Collections.singleton("saved-synonym");
+        Set<String> blocklist = Collections.singleton("saved-block");
+        NovelDatabaseHelper database = mock(NovelDatabaseHelper.class);
+        Novel novel = mock(Novel.class);
+        when(novel.getTitle()).thenReturn("Stored novel");
+        setField(fixture.service, "playbackState", TtsPlaybackState.PLAYING);
+        try (MockedStatic<NovelDatabaseHelper> databases =
+                     mockStatic(NovelDatabaseHelper.class);
+             MockedStatic<SaverLoaderUtils> preferenceFiles =
+                     mockStatic(SaverLoaderUtils.class)) {
+            databases.when(() -> NovelDatabaseHelper.getInstance(appContext))
+                    .thenReturn(database);
+            when(database.getNovelByUrl("manual")).thenReturn(novel);
+            preferenceFiles.when(() -> SaverLoaderUtils.loadSetFromLocal(
+                    "freeWebNovelSynonyms", appContext)).thenReturn(synonyms);
+            preferenceFiles.when(() -> SaverLoaderUtils.loadSetFromLocal(
+                    "blockedStrings", appContext)).thenReturn(blocklist);
+
+            fixture.service.setManualPlaybackPrefetchSource("manual", "second-next", 23L);
+            verify(owner).prefetch("manual", "second-next", "Stored novel", synonyms,
+                    blocklist, 23L, any());
+
+            AudioCacheManager.CacheSnapshot ready = fixture.storeAudio("ready-key");
+            assertTrue(fixture.service.setNextChapterCandidate(candidate(
+                    "manual", "ready", "ready-key", ready, 23L)));
+            assertNull(getField(fixture.service, "manualPrefetchSource"));
+            verify(owner).cancelPrefetch();
+        }
+
+        ServiceFixture mismatch = newServiceFixture();
+        setCurrentChapter(mismatch.service, "manual", "current-key");
+        setField(mismatch.service, "playbackState", TtsPlaybackState.BUFFERING);
+        assertTrue(mismatch.service.bindReaderIdentity(23L));
+        setField(mismatch.service, "playingReplayCopyId", 23L);
+        mismatch.service.setManualPlaybackPrefetchSource("manual", "next", 24L);
+        mismatch.service.setManualPlaybackPrefetchSource("manual", "", 23L);
+        assertNull(getField(mismatch.service, "manualPrefetchSource"));
+
+        fixture.service.stop();
+        assertNull(getField(fixture.service, "manualPrefetchSource"));
+    }
+
+    @Test
     public void serviceReleasesPrefetchOwnerAndQueueLeaseForEveryTerminalPath()
             throws Exception {
         ServiceFixture stopped = newServiceFixture();

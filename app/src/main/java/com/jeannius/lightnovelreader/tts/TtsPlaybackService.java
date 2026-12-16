@@ -105,6 +105,7 @@ public class TtsPlaybackService extends Service {
     private Long pendingManualPlaybackReplayCopyId;
     private NextChapterCandidate nextChapterCandidate;
     private NextChapterCandidate servicePrefetchSourceCandidate;
+    private ManualPrefetchSource manualPrefetchSource;
     private NextChapterCandidate pendingReadingPositionCandidate;
     private AudioCacheManager audioCacheManager;
     private ChapterPrefetcher servicePrefetcher;
@@ -417,6 +418,7 @@ public class TtsPlaybackService extends Service {
 
         cancelServicePrefetch();
         servicePrefetchSourceCandidate = null;
+        manualPrefetchSource = null;
         if (nextChapterCandidate != null
                 && (!nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)
                 || nextChapterCandidate.replayCopyId != boundReaderReplayCopyId)) {
@@ -563,6 +565,7 @@ public class TtsPlaybackService extends Service {
         }
         if (changed) {
             servicePrefetchSourceCandidate = null;
+            manualPrefetchSource = null;
         }
         boundReaderReplayCopyId = replayCopyId;
         readerIdentityBound = true;
@@ -594,6 +597,10 @@ public class TtsPlaybackService extends Service {
             return false;
         }
         nextChapterCandidate = candidate;
+        if (!serviceOwned && manualPrefetchSource != null) {
+            manualPrefetchSource = null;
+            cancelServicePrefetch();
+        }
         return true;
     }
 
@@ -894,7 +901,13 @@ public class TtsPlaybackService extends Service {
             return;
         }
 
-        String nextLink = playingCandidate.nextNeighborUrl;
+        startServicePrefetch(playingCandidate.chapterUrl, playingCandidate.nextNeighborUrl,
+                playingCandidate.replayCopyId);
+    }
+
+    private void startServicePrefetch(String sourceUrl, String nextLink, long replayCopyId) {
+        if (playbackState != TtsPlaybackState.PLAYING || currentChapterUrl == null
+                || !currentChapterUrl.equals(sourceUrl)) return;
         if (isBlank(nextLink)) {
             shutdownServicePrefetcher();
             return;
@@ -904,7 +917,7 @@ public class TtsPlaybackService extends Service {
             android.content.Context appContext = getApplicationContext();
             if (appContext == null) return;
             String notificationTitle = resolveNotificationTitle(
-                    appContext, playingCandidate.chapterUrl);
+                    appContext, sourceUrl);
             Set<String> synonyms = SaverLoaderUtils.loadSetFromLocal(
                     "freeWebNovelSynonyms", appContext);
             Set<String> blocklist = SaverLoaderUtils.loadSetFromLocal(
@@ -912,8 +925,8 @@ public class TtsPlaybackService extends Service {
             ChapterPrefetcher owner = ensureServicePrefetcher(appContext);
             cancelServicePrefetch();
             long generation = servicePrefetchGeneration;
-            owner.prefetch(currentChapterUrl, nextLink, notificationTitle, synonyms, blocklist,
-                    playingCandidate.replayCopyId,
+            owner.prefetch(sourceUrl, nextLink, notificationTitle, synonyms, blocklist,
+                    replayCopyId,
                     candidate -> handler.post(() -> {
                         if (servicePrefetcher != owner
                                 || !ServicePrefetchRestartPolicy.isCurrentGeneration(
@@ -972,8 +985,15 @@ public class TtsPlaybackService extends Service {
 
     private void restartServicePrefetchAfterInterruption() {
         NextChapterCandidate source = servicePrefetchSourceCandidate;
-        if (source == null || !ServicePrefetchRestartPolicy.sourceMatchesPlayback(
-                source.chapterUrl, source.replayCopyId, currentChapterUrl,
+        ManualPrefetchSource manualSource = manualPrefetchSource;
+        String sourceUrl = source != null ? source.chapterUrl
+                : manualSource != null ? manualSource.chapterUrl : null;
+        String nextLink = source != null ? source.nextNeighborUrl
+                : manualSource != null ? manualSource.nextLink : null;
+        long replayCopyId = source != null ? source.replayCopyId
+                : manualSource != null ? manualSource.replayCopyId : -1L;
+        if (sourceUrl == null || !ServicePrefetchRestartPolicy.sourceMatchesPlayback(
+                sourceUrl, replayCopyId, currentChapterUrl,
                 playingReplayCopyId, boundReaderReplayCopyId)) {
             return;
         }
@@ -984,12 +1004,41 @@ public class TtsPlaybackService extends Service {
                 && audioCacheManager != null
                 && audioCacheManager.isCurrent(accepted.cacheSnapshot);
         if (acceptedCurrent) return;
-        boolean hasNextLink = source != null && !isBlank(source.nextNeighborUrl);
+        boolean hasNextLink = !isBlank(nextLink);
         boolean shouldRestart = ServicePrefetchRestartPolicy.shouldRestart(
                 servicePrefetcher != null, acceptedCurrent, isSleepTimerEndOfChapter,
                 playbackState == TtsPlaybackState.PLAYING, hasNextLink);
         if (shouldRestart) {
-            startServicePrefetchAfterAdvance(source);
+            startServicePrefetch(sourceUrl, nextLink, replayCopyId);
+        }
+    }
+
+    public void setManualPlaybackPrefetchSource(String chapterUrl, String nextLink,
+                                                long replayCopyId) {
+        Long playbackIdentity = playingReplayCopyId != null
+                ? playingReplayCopyId : pendingManualPlaybackReplayCopyId;
+        if (isBlank(chapterUrl) || isBlank(nextLink) || replayCopyId < 0L
+                || !chapterUrl.equals(currentChapterUrl) || nextChapterCandidate != null
+                || playbackState == TtsPlaybackState.STOPPED
+                || playbackIdentity == null || playbackIdentity != replayCopyId
+                || boundReaderReplayCopyId == null || boundReaderReplayCopyId != replayCopyId) {
+            return;
+        }
+        manualPrefetchSource = new ManualPrefetchSource(chapterUrl, nextLink, replayCopyId);
+        if (playbackState == TtsPlaybackState.PLAYING) {
+            startServicePrefetch(chapterUrl, nextLink, replayCopyId);
+        }
+    }
+
+    private static final class ManualPrefetchSource {
+        final String chapterUrl;
+        final String nextLink;
+        final long replayCopyId;
+
+        ManualPrefetchSource(String chapterUrl, String nextLink, long replayCopyId) {
+            this.chapterUrl = chapterUrl;
+            this.nextLink = nextLink;
+            this.replayCopyId = replayCopyId;
         }
     }
 
@@ -998,6 +1047,7 @@ public class TtsPlaybackService extends Service {
         ChapterPrefetcher owner = servicePrefetcher;
         servicePrefetcher = null;
         servicePrefetchSourceCandidate = null;
+        manualPrefetchSource = null;
         TtsJobClient.OfflineQueueLease lease = serviceOfflineQueueLease;
         serviceOfflineQueueLease = null;
         if (owner != null) {
@@ -1235,12 +1285,21 @@ public class TtsPlaybackService extends Service {
                 fireStateChanged(TtsPlaybackState.PLAYING, currentChapterUrl);
                 if (startedCandidate) {
                     servicePrefetchSourceCandidate = candidate;
+                    manualPrefetchSource = null;
                     try {
                         onReadingPositionAdvanced(candidate);
                     } catch (RuntimeException error) {
                         Log.w(TAG, "Unable to save auto-advanced reading position", error);
                     }
                     startServicePrefetchAfterAdvance(candidate);
+                } else if (manualPrefetchSource != null
+                        && currentChapterUrl.equals(manualPrefetchSource.chapterUrl)
+                        && playingReplayCopyId != null
+                        && playingReplayCopyId == manualPrefetchSource.replayCopyId
+                        && nextChapterCandidate == null) {
+                    startServicePrefetch(manualPrefetchSource.chapterUrl,
+                            manualPrefetchSource.nextLink,
+                            manualPrefetchSource.replayCopyId);
                 }
                 handler.removeCallbacks(progressUpdateRunnable);
                 handler.post(progressUpdateRunnable);
