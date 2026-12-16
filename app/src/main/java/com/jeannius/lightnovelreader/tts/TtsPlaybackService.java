@@ -104,6 +104,7 @@ public class TtsPlaybackService extends Service {
     private Long playingReplayCopyId;
     private Long pendingManualPlaybackReplayCopyId;
     private NextChapterCandidate nextChapterCandidate;
+    private NextChapterCandidate servicePrefetchSourceCandidate;
     private NextChapterCandidate pendingReadingPositionCandidate;
     private AudioCacheManager audioCacheManager;
     private ChapterPrefetcher servicePrefetcher;
@@ -528,8 +529,8 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
         if (durationMs > 0) {
-            cancelServicePrefetch();
             handler.postDelayed(timedSleepRunnable, durationMs);
+            restartServicePrefetchAfterInterruption();
         }
     }
 
@@ -908,7 +909,8 @@ public class TtsPlaybackService extends Service {
                     playingCandidate.replayCopyId,
                     candidate -> handler.post(() -> {
                         if (servicePrefetcher != owner
-                                || servicePrefetchGeneration != generation
+                                || !ServicePrefetchRestartPolicy.isCurrentGeneration(
+                                        generation, servicePrefetchGeneration)
                                 || playbackState == TtsPlaybackState.STOPPED
                                 || currentChapterUrl == null
                                 || !currentChapterUrl.equals(candidate.sourceChapterUrl)) {
@@ -961,10 +963,31 @@ public class TtsPlaybackService extends Service {
         }
     }
 
+    private void restartServicePrefetchAfterInterruption() {
+        NextChapterCandidate source = servicePrefetchSourceCandidate;
+        NextChapterCandidate accepted = nextChapterCandidate;
+        boolean acceptedCurrent = accepted != null
+                && currentChapterUrl != null
+                && currentChapterUrl.equals(accepted.sourceChapterUrl)
+                && audioCacheManager != null
+                && audioCacheManager.isCurrent(accepted.cacheSnapshot);
+        if (acceptedCurrent) return;
+        boolean hasNextLink = source != null && !isBlank(source.nextNeighborUrl);
+        boolean shouldRestart = ServicePrefetchRestartPolicy.shouldRestart(
+                servicePrefetcher != null, acceptedCurrent, isSleepTimerEndOfChapter,
+                playbackState == TtsPlaybackState.PLAYING, hasNextLink);
+        if (shouldRestart) {
+            startServicePrefetchAfterAdvance(source);
+        } else {
+            cancelServicePrefetch();
+        }
+    }
+
     private void shutdownServicePrefetcher() {
         servicePrefetchGeneration++;
         ChapterPrefetcher owner = servicePrefetcher;
         servicePrefetcher = null;
+        servicePrefetchSourceCandidate = null;
         TtsJobClient.OfflineQueueLease lease = serviceOfflineQueueLease;
         serviceOfflineQueueLease = null;
         if (owner != null) {
@@ -1004,8 +1027,8 @@ public class TtsPlaybackService extends Service {
         if (targetPositionMs == durationMs) {
             handleChapterCompletion(false);
         } else {
-            cancelServicePrefetch();
             player.seekTo(targetPositionMs);
+            restartServicePrefetchAfterInterruption();
         }
     }
 
@@ -1200,6 +1223,7 @@ public class TtsPlaybackService extends Service {
                 }
                 fireStateChanged(TtsPlaybackState.PLAYING, currentChapterUrl);
                 if (startedCandidate) {
+                    servicePrefetchSourceCandidate = candidate;
                     try {
                         onReadingPositionAdvanced(candidate);
                     } catch (RuntimeException error) {
