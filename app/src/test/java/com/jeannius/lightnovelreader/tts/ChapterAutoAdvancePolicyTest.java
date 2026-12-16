@@ -811,14 +811,14 @@ public class ChapterAutoAdvancePolicyTest {
                     "blockedStrings", appContext)).thenReturn(blocklist);
 
             fixture.service.setManualPlaybackPrefetchSource("manual", "second-next", 23L);
-            verify(owner).prefetch("manual", "second-next", "Stored novel", synonyms,
-                    blocklist, 23L, any());
+            verify(owner).prefetch(eq("manual"), eq("second-next"), eq("Stored novel"),
+                    eq(synonyms), eq(blocklist), eq(23L), any());
 
             AudioCacheManager.CacheSnapshot ready = fixture.storeAudio("ready-key");
             assertTrue(fixture.service.setNextChapterCandidate(candidate(
                     "manual", "ready", "ready-key", ready, 23L)));
             assertNull(getField(fixture.service, "manualPrefetchSource"));
-            verify(owner).cancelPrefetch();
+            verify(owner, times(2)).cancelPrefetch();
         }
 
         ServiceFixture mismatch = newServiceFixture();
