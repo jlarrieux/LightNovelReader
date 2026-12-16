@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-16 chg_lightnovelreader_033: a Janus test declaration and inventory for the emulator-migration pair
 - 2026-12-16 chg_lightnovelreader_032: the service looks up the next chapter for a chapter opened by hand
 - 2026-12-16 chg_lightnovelreader_031: auto-play restarts its next-chapter lookup after a seek, skip or timed sleep
 - 2026-12-14 chg_lightnovelreader_030: a repository-owned Janus emulator fixture for the instrumented migration test
@@ -34,6 +35,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-16 chg_lightnovelreader_033: a Janus test declaration and inventory for the emulator-migration pair
+
+Commit `c54ba2e` (closeout follows); Akasha `6b22bb41701b25b53c324548`. Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist ordered it (2026-12-16 about 10:35 AM CST) after the Janus Overlord (janus-8e) said a Janus pass verdict needs a test declaration and a committed inventory for the pair, and that the supported route to run it is the Janus agent, which is not live yet (the Strategist ruled to wait for it; no root hand run). The change adds `test-declaration.json`, `test-inventory.json`, `scripts/emulator/write_janus_result.py`, the result file in `output.json` and `run-test.sh`, 7 tests in `tests/test_emulator_declaration.py` and a README paragraph. No reviewer or director findings; one round.
+
+Proof: server2 run `eab59e28-2e0d-434b-aa45-a57efd9a970d` on `c54ba2e` (full unit suite, unchanged): 376 of 376, cleanup complete, disk floor not crossed. The Python tests (16 in the one file) ran once on the laptop through the bounded wrapper (the implementer's run); the fixture has never run live.
 
 ## 2026-12-16 chg_lightnovelreader_032: the service looks up the next chapter for a chapter opened by hand
 
