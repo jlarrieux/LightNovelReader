@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-16 chg_lightnovelreader_032: the service looks up the next chapter for a chapter opened by hand
 - 2026-12-16 chg_lightnovelreader_031: auto-play restarts its next-chapter lookup after a seek, skip or timed sleep
 - 2026-12-14 chg_lightnovelreader_030: a repository-owned Janus emulator fixture for the instrumented migration test
 - 2026-12-13 chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB
@@ -33,6 +34,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-16 chg_lightnovelreader_032: the service looks up the next chapter for a chapter opened by hand
+
+Commits `cf39876`, `f78141f`, `1862199` and `4fefae0` (closeout follows); Akasha `6b22915782963f2888f3195f` (remainder of `6b1dc9a7b9ffab8c3104b01d`). Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist assigned it (2026-12-16 about 7:35 AM CST) to finish the skips item. `ReaderFragment.onDestroyView` hands the service the playing chapter's next link and replay-copy identity when no accepted candidate has arrived; the service starts one lookup of its own and keeps the source for the restart after a seek, skip or timed sleep. The `exoplayer-playback` spec was reworded. Four server2 rounds: run `58d48977` (a test read a nested field through the wrong class), run `42de095a` (a Mockito `verify` mixed raw values with `any()`, then a cancel count that was off by one), and run `1a4f90bd` passed; both failures were in the new test, not in the app code.
+
+Proof: server2 run `1a4f90bd-faa4-402c-8fa9-36ee02839fb6` on `4fefae0` (full unit suite): 376 of 376, build and test passed, cleanup complete, disk floor not crossed, `/tmp` peak 838512640. Not tried on a device.
 
 ## 2026-12-16 chg_lightnovelreader_031: auto-play restarts its next-chapter lookup after a seek, skip or timed sleep
 
