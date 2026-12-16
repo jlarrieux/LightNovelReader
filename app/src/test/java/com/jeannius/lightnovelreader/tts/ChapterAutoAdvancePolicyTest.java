@@ -959,15 +959,27 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     private Object getField(Object target, String name) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
+        Field field = findField(target, name);
         field.setAccessible(true);
         return field.get(target);
     }
 
     private void setField(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
+        Field field = findField(target, name);
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    private Field findField(Object target, String name) throws NoSuchFieldException {
+        Class<?> type = target.getClass();
+        while (type != null) {
+            try {
+                return type.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                type = type.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(name);
     }
 
     private final class ServiceFixture {
