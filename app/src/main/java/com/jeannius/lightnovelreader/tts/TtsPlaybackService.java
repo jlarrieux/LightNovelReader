@@ -416,6 +416,7 @@ public class TtsPlaybackService extends Service {
         if (playing == null) return false;
 
         cancelServicePrefetch();
+        servicePrefetchSourceCandidate = null;
         if (nextChapterCandidate != null
                 && (!nextChapterCandidate.sourceChapterUrl.equals(chapterUrl)
                 || nextChapterCandidate.replayCopyId != boundReaderReplayCopyId)) {
@@ -557,7 +558,10 @@ public class TtsPlaybackService extends Service {
         if (replayCopyId < 0L) return false;
         boolean changed = boundReaderReplayCopyId == null
                 || boundReaderReplayCopyId != replayCopyId;
-        if (changed || replayCopyId > 0L) clearNextChapterCandidate();
+        if (changed || replayCopyId > 0L) {
+            clearNextChapterCandidate();
+            servicePrefetchSourceCandidate = null;
+        }
         boundReaderReplayCopyId = replayCopyId;
         readerIdentityBound = true;
         return true;
@@ -966,6 +970,11 @@ public class TtsPlaybackService extends Service {
 
     private void restartServicePrefetchAfterInterruption() {
         NextChapterCandidate source = servicePrefetchSourceCandidate;
+        if (source == null || !ServicePrefetchRestartPolicy.sourceMatchesPlayback(
+                source.chapterUrl, source.replayCopyId, currentChapterUrl,
+                playingReplayCopyId, boundReaderReplayCopyId)) {
+            return;
+        }
         NextChapterCandidate accepted = nextChapterCandidate;
         boolean acceptedCurrent = accepted != null
                 && currentChapterUrl != null

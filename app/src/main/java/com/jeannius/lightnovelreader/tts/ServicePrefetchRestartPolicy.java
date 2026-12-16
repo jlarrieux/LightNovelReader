@@ -14,4 +14,12 @@ final class ServicePrefetchRestartPolicy {
     static boolean isCurrentGeneration(long callbackGeneration, long currentGeneration) {
         return callbackGeneration == currentGeneration;
     }
+
+    static boolean sourceMatchesPlayback(String sourceChapterUrl, long sourceReplayCopyId,
+                                         String currentChapterUrl, Long playingReplayCopyId,
+                                         Long boundReplayCopyId) {
+        return sourceChapterUrl != null && sourceChapterUrl.equals(currentChapterUrl)
+                && playingReplayCopyId != null && playingReplayCopyId == sourceReplayCopyId
+                && boundReplayCopyId != null && boundReplayCopyId == sourceReplayCopyId;
+    }
 }

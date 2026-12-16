@@ -41,6 +41,12 @@ public class ServicePrefetchRestartPolicyTest {
         assertFalse(shouldRestart(false, false, true, true, false));
     }
 
+    @Test
+    public void staleSourceReplayCopyDoesNotMatchPlayback() {
+        assertFalse(ServicePrefetchRestartPolicy.sourceMatchesPlayback(
+                "chapter", 1L, "chapter", 2L, 2L));
+    }
+
     private boolean shouldRestart(boolean acceptedCandidate, boolean endOfChapterSleep,
                                   boolean hasActiveChain, boolean playing,
                                   boolean hasNextLink) {
