@@ -473,7 +473,7 @@ public class ChapterAutoAdvancePolicyTest {
         assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
         setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
         NextChapterCandidate prefetchSource = candidate(
-                "copy-chapter", "copy-next", "copy-next-key", copyNext, 23L);
+                "copy-previous", "copy-chapter", "copy-next-key", copyNext, 23L);
         setField(fixture.service, "servicePrefetchSourceCandidate", prefetchSource);
         reset(owner);
         assertTrue(fixture.service.bindReaderIdentity(23L));
