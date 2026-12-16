@@ -959,13 +959,13 @@ public class ChapterAutoAdvancePolicyTest {
     }
 
     private Object getField(Object target, String name) throws Exception {
-        Field field = TtsPlaybackService.class.getDeclaredField(name);
+        Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return field.get(target);
     }
 
     private void setField(Object target, String name, Object value) throws Exception {
-        Field field = TtsPlaybackService.class.getDeclaredField(name);
+        Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
     }
