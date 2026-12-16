@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-16 chg_lightnovelreader_031: auto-play restarts its next-chapter lookup after a seek, skip or timed sleep
 - 2026-12-14 chg_lightnovelreader_030: a repository-owned Janus emulator fixture for the instrumented migration test
 - 2026-12-13 chg_lightnovelreader_029: the APK build entry accepts a /tmp of at least 1 GiB
 - 2026-12-13 chg_lightnovelreader_028: a replay copy auto-advances (the playback service carries the copy identity) (slice C)
@@ -32,6 +33,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-16 chg_lightnovelreader_031: auto-play restarts its next-chapter lookup after a seek, skip or timed sleep
+
+Commits `eb09342`, `210068b`, `c3bbb4f`, `547a29b`, `b1e2f47`, `99b4c8f` and `fcbeb60` (closeout follows); Akasha `6b1dc9a7b9ffab8c3104b01d`. Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist assigned it (2026-12-16 6:19 AM CST, "skips" first in Jean's order). The change adds `ServicePrefetchRestartPolicy`, remembers the started chapter's candidate in `TtsPlaybackService` and restarts one fresh lookup after a seek, skip or timed sleep when no accepted candidate is current. Four server2 rounds: run `f94b48ff` failed the result gate only on the test floor (367 to 374), runs `46b9576a` and `f1f0da36` each failed one test (the existing cancel-before-seek order test; a wrong test fixture, found by reading), and the director's Medium finding (a rebind of the same replay-copy identity cleared the stored source) was fixed in `99b4c8f`. The second gap (a chapter started by hand) was left out on purpose.
+
+Proof: server2 run `f7af515e-530a-49be-8ec2-c9359a4153bd` on `fcbeb60` (full unit suite): 375 of 375, build and test passed, cleanup complete, disk floor not crossed, `/tmp` peak 838488064. Not tried on a device.
 
 ## 2026-12-14 chg_lightnovelreader_030: a repository-owned Janus emulator fixture for the instrumented migration test
 
