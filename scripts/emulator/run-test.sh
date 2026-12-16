@@ -8,8 +8,9 @@ export ANDROID_AVD_HOME=/tmp/home/.android/avd
 export ANDROID_EMULATOR_HOME=/tmp/home/.android
 OUT=/tmp/docker-vm-builder-output/build/emu-metrics
 COUNT=/tmp/docker-vm-builder-output/build/test-results/docker-vm-builder-executed-count.json
+JANUS_RESULT=/tmp/docker-vm-builder-output/build/test-results/janus-emulator-migration.json
 mkdir -p "$OUT" "$ANDROID_AVD_HOME" "$(dirname "$COUNT")"
-rm -f "$COUNT"
+rm -f "$COUNT" "$JANUS_RESULT"
 TEST_CLASS='com.jeannius.lightnovelreader.DatabaseMigrationTest#v1ToV4Migration_addsAllColumns'
 RUNNER='com.jeannius.lightnovelreader.v2.test/androidx.test.runner.AndroidJUnitRunner'
 
@@ -60,6 +61,7 @@ set -e
 test_seconds=$(( $(date +%s) - test_start ))
 echo "EMU_TEST_SECONDS=$test_seconds"
 tr -d '\r' < "$OUT/am-instrument.log" > "$OUT/am-instrument.clean.log"
+python3 /work/scripts/emulator/write_janus_result.py "$OUT/am-instrument.clean.log" "$JANUS_RESULT" "$rc"
 set +e
 python3 /work/scripts/emulator/write_instrumentation_count.py "$OUT/am-instrument.clean.log" "$COUNT"
 parse_rc=$?

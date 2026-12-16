@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "tests": [
+    "com.jeannius.lightnovelreader.DatabaseMigrationTest#v1ToV4Migration_addsAllColumns"
+  ]
+}

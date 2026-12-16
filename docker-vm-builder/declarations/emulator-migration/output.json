@@ -2,6 +2,7 @@
   "schema_version": 1,
   "output_paths": [
     "build/test-results/docker-vm-builder-executed-count.json",
+    "build/test-results/janus-emulator-migration.json",
     "build/emu-metrics/metrics.json",
     "build/emu-metrics/samples.jsonl",
     "build/emu-metrics/am-instrument.log",

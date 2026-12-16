@@ -359,3 +359,8 @@ instrumentation APKs, runs `DatabaseMigrationTest` on Android 35, and writes
 `build/test-results/docker-vm-builder-executed-count.json` with the number of
 instrumentation tests actually executed. This declaration runs only on
 Janus/server2, never on the laptop.
+
+The pair also commits `test-declaration.json` and `test-inventory.json`, and
+writes `build/test-results/janus-emulator-migration.json` in `janus-json-v1`
+format. Janus can return a pass verdict only when the declaration, canonical
+inventory, and finished result file are present and agree.

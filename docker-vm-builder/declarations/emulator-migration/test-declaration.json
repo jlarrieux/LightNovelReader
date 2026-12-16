@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "result_path": "build/test-results/janus-emulator-migration.json",
+  "format": "janus-json-v1",
+  "inventory_path": "docker-vm-builder/declarations/emulator-migration/test-inventory.json",
+  "permitted_skips": []
+}
