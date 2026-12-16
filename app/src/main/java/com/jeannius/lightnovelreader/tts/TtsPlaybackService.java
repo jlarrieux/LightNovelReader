@@ -560,6 +560,8 @@ public class TtsPlaybackService extends Service {
                 || boundReaderReplayCopyId != replayCopyId;
         if (changed || replayCopyId > 0L) {
             clearNextChapterCandidate();
+        }
+        if (changed) {
             servicePrefetchSourceCandidate = null;
         }
         boundReaderReplayCopyId = replayCopyId;

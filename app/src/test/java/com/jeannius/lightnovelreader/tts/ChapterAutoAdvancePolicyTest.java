@@ -472,11 +472,18 @@ public class ChapterAutoAdvancePolicyTest {
         assertTrue(fixture.service.bindReaderIdentity(23L));
         assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
         setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
+        NextChapterCandidate prefetchSource = candidate(
+                "copy-chapter", "copy-next", "copy-next-key", copyNext, 23L);
+        setField(fixture.service, "servicePrefetchSourceCandidate", prefetchSource);
         reset(owner);
         assertTrue(fixture.service.bindReaderIdentity(23L));
         verify(owner).cancelPrefetch();
         assertNull(getField(fixture.service, "nextChapterCandidate"));
         assertNull(getField(fixture.service, "pendingReadingPositionCandidate"));
+        assertSame(prefetchSource, getField(fixture.service, "servicePrefetchSourceCandidate"));
+        assertTrue(ServicePrefetchRestartPolicy.sourceMatchesPlayback(
+                prefetchSource.chapterUrl, prefetchSource.replayCopyId, "copy-chapter",
+                fixture.service.getPlayingReplayCopyId(), 23L));
 
         assertTrue(fixture.service.setNextChapterCandidate(currentCopyCandidate));
         setField(fixture.service, "pendingReadingPositionCandidate", currentCopyCandidate);
