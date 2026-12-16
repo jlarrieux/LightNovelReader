@@ -529,6 +529,7 @@ public class TtsPlaybackService extends Service {
         handler.removeCallbacks(timedSleepRunnable);
         isSleepTimerEndOfChapter = false;
         if (durationMs > 0) {
+            cancelServicePrefetch();
             handler.postDelayed(timedSleepRunnable, durationMs);
             restartServicePrefetchAfterInterruption();
         }
@@ -978,8 +979,6 @@ public class TtsPlaybackService extends Service {
                 playbackState == TtsPlaybackState.PLAYING, hasNextLink);
         if (shouldRestart) {
             startServicePrefetchAfterAdvance(source);
-        } else {
-            cancelServicePrefetch();
         }
     }
 
@@ -1027,6 +1026,7 @@ public class TtsPlaybackService extends Service {
         if (targetPositionMs == durationMs) {
             handleChapterCompletion(false);
         } else {
+            cancelServicePrefetch();
             player.seekTo(targetPositionMs);
             restartServicePrefetchAfterInterruption();
         }
