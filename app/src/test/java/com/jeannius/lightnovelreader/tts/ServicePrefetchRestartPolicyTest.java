@@ -8,27 +8,27 @@ import org.junit.Test;
 public class ServicePrefetchRestartPolicyTest {
     @Test
     public void seekWithoutCandidateRestartsOnce() {
-        assertTrue(shouldRestart(true, false, false, true, true));
+        assertTrue(shouldRestart(false, false, true, true, true));
     }
 
     @Test
     public void seekWithAcceptedCandidateKeepsIt() {
-        assertFalse(shouldRestart(true, true, false, true, true));
-    }
-
-    @Test
-    public void timedSleepWithoutCandidateRestartsOnce() {
-        assertTrue(shouldRestart(true, false, false, true, true));
-    }
-
-    @Test
-    public void endOfChapterSleepDoesNotRestart() {
         assertFalse(shouldRestart(true, false, true, true, true));
     }
 
     @Test
+    public void timedSleepWithoutCandidateRestartsOnce() {
+        assertTrue(shouldRestart(false, false, true, true, true));
+    }
+
+    @Test
+    public void endOfChapterSleepDoesNotRestart() {
+        assertFalse(shouldRestart(false, true, true, true, true));
+    }
+
+    @Test
     public void stoppedOrPausedPlaybackDoesNotRestart() {
-        assertFalse(shouldRestart(true, false, false, false, true));
+        assertFalse(shouldRestart(false, false, true, false, true));
     }
 
     @Test
@@ -38,7 +38,7 @@ public class ServicePrefetchRestartPolicyTest {
 
     @Test
     public void missingNextLinkDoesNotRestart() {
-        assertFalse(shouldRestart(true, false, false, true, false));
+        assertFalse(shouldRestart(false, false, true, true, false));
     }
 
     private boolean shouldRestart(boolean acceptedCandidate, boolean endOfChapterSleep,
