@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-21 chg_lightnovelreader_034: novel name and chapter sent to Bluetooth through the media session
 - 2026-12-16 chg_lightnovelreader_033: a Janus test declaration and inventory for the emulator-migration pair
 - 2026-12-16 chg_lightnovelreader_032: the service looks up the next chapter for a chapter opened by hand
 - 2026-12-16 chg_lightnovelreader_031: auto-play restarts its next-chapter lookup after a seek, skip or timed sleep
@@ -35,6 +36,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-21 chg_lightnovelreader_034: novel name and chapter sent to Bluetooth through the media session
+
+Commits `b0ab782`, `53bdef4` and `e192d7c` (closeout follows); Akasha `6b28f279d2f5182eb8d73d68`. Talit hotfix, reviewer only (no director: small, reversible, one service file plus tests), `gpt-6-luna` for all roles, Overlord `overlord-lightnovelreader-cbc2`. The Reading and media Strategist assigned it (daily-advisor GO, 2026-12-21 about 4:40 AM CST) on Jean's words: "android app should send novel name and chapter via bluetooth". Cap 8 rounds; it merged in 3 (round 1: URL shown as title and a chapter-marker mismatch; round 2: a stale test-count assertion; round 3 LGTM).
+
+Proof: server2 run `7a1ba745-b0f3-4d6a-b213-97948b786d18` on `e192d7c` (full unit suite): 380 of 380, build and test passed, cleanup complete, disk floor not crossed, `/tmp` peak 838742016. Not tried on a phone with a car or headset (task `6b2906efd2f5182eb8d73d7d`).
 
 ## 2026-12-16 chg_lightnovelreader_033: a Janus test declaration and inventory for the emulator-migration pair
 

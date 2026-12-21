@@ -1,7 +1,7 @@
 # LightNovelReader — Project Status
 
-**Last updated:** 2026-12-16 (chg_lightnovelreader_033: a Janus test declaration and inventory for the emulator-migration pair)
-**Anchor:** main @ c54ba2e
+**Last updated:** 2026-12-21 (chg_lightnovelreader_034: novel name and chapter sent to Bluetooth through the media session)
+**Anchor:** main @ e192d7c
 **Status:** active
 
 > Descriptive, not normative. Specs/ADRs/README/Akasha win on conflict;
@@ -15,7 +15,7 @@
 | Works? | The app submits no synthesis job: Play and prefetch use cached or pre-rendered audio, and the offline queue only finishes jobs submitted earlier. Cached S1-mini audio is now checked with the server before play: unchanged plays from cache with no download, replaced downloads and plays the new file, and no answer within 3 s or no connection plays the cached copy. 30-second skips work from the reader, the notification control and the headphone, Bluetooth and steering-wheel keys (next = +30 s, previous = -30 s, fast-forward and rewind too); on-screen car controls stay unavailable. When a chapter ends, the next one plays if its audio is already cached; the screen and saved position stay on the opened chapter. Playing audio is meant to keep playing after you leave the reader: tapping the in-app voice starts the playback service at once, with a cancellable "Preparing audio" notification while the cache check or download runs, and a Play still loading is not cancelled when the screen locks or you press Home; unit-tested only, not tried on a device. Royal Road chapters sync as the novel address. Verified on the API 35 emulator against a local stub, not on the Pixel (T007). |
 | Deployed? | Installed on Jean's Pixel 10 per the Akasha project description; installed build not checked. No build containing the 30-second skip, the leave-the-reader fix, the saved-position-follows-auto-play change, T006a, T006b or T001b has been installed there. `app/build.gradle`: versionName 2.0-preview, versionCode 2. |
 | Current stage | MVP path: T002, T006a, T006b, T005 and T001b done. Jean's acceptance on the Pixel (T007) waits for an APK from the Janus builder (`6b1ba894b8214b1d887422b6`). Emulator work goes to server2; the 2026-12-11 laptop run was a one-off Jean allowed. |
-| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-16: 376 of 376, none excluded, commit c54ba2e, run `eab59e28-2e0d-434b-aa45-a57efd9a970d`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
+| Tests | Full `:app:testDebugUnitTest` PASSED on server2 2026-12-21: 380 of 380, none excluded, commit e192d7c, run `7a1ba745-b0f3-4d6a-b213-97948b786d18`. Instrumented suite not run, so the repo is not fully green (`6b139597574c6df5ba49d4a4`). Rules: `AGENTS.md`, section "Tests and builds: server2". |
 | Top risk | The MVP depends on the pipeline side: published multi-voice chapters, chapter fetching (Jean's Nomad job, in progress per Jean 2026-12-03; no task seen), and the tts-api move to server1 without breaking the app's address. |
 
 ## What this project is
@@ -26,6 +26,8 @@ belong to the pipeline (Akasha project "TTS Rendering Pipeline V2"
 `69cc51b276e7c259b1918250`.
 
 ## Completed stage
+
+Bluetooth now-playing metadata (`chg_lightnovelreader_034`, Talit hotfix, e192d7c, Akasha `6b28f279d2f5182eb8d73d68`, Jean's request of 2026-12-21: "android app should send novel name and chapter via bluetooth"): the playback service used to load audio with no `MediaMetadata`, so a car or headset had nothing to show. A new `PlaybackMediaItemFactory` builds each `MediaItem` with title = chapter, artist and album = novel name, and track number = chapter number when one can be read; it is used on a manual start and on auto-advance, and resume keeps the playing item, so the metadata persists. On a manual start the novel name is derived from the reader's title-and-host text (chapter markers `chapter`, `ch.` and `ch ` are recognised and the host is dropped); a URL is never shown as a title (the novel name is used instead). On auto-advance the novel name is the saved novel's title. Not covered: artwork. Unit-tested on server2 (380 of 380, 4 new tests; the floor is now 380); NOT tried on a phone with a car or headset: that check is Jean's (task `6b2906efd2f5182eb8d73d7d`, added to T007). Before it:
 
 Janus test declaration and inventory (`chg_lightnovelreader_033`, Talit hotfix, c54ba2e, Akasha `6b22bb41701b25b53c324548`): the `emulator-migration` pair now also carries `test-declaration.json` (janus-json-v1, no permitted skips), a canonical one-test inventory (`test-inventory.json`, the id `com.jeannius.lightnovelreader.DatabaseMigrationTest#v1ToV4Migration_addsAllColumns`) and a result file `build/test-results/janus-emulator-migration.json` that `scripts/emulator/run-test.sh` writes through `write_janus_result.py`: `passed` only for a clean `OK (1 test)` with exit 0, `failed` for any other instrumentation outcome, and `finished: false` for an unparseable log. This is what the Janus service needs to return a real verdict instead of `not_verified` (declaration_missing); the format follows Janus's `result-contract` spec, read only. The pair has still never run live: it waits for the Janus agent go-live (task `6b20a760e1f3d1b5a91ec026`; the supported route is the Janus agent, not a hand run). Tested by the extended `tests/test_emulator_declaration.py` (16 tests, one file on the laptop, not part of the server2 run); the server2 unit run is unchanged at 376 of 376. Before it:
 

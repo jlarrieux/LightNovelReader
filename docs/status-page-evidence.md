@@ -160,3 +160,10 @@ Replaces the "No increment" lines of the Logging, Observability, Security, Backu
 | --- | --- | --- |
 | Header | Describes code at base `c54ba2e`. | `git log`: last implementation commit of chg_lightnovelreader_033 (build tooling and test evidence only; no app change). |
 | Tests row | 376 of 376 passed on server2. | server2 run `eab59e28-2e0d-434b-aa45-a57efd9a970d`: `SERVER2_RESULT_GATE` passed with executed 376, minimum 376. |
+
+## Update 2026-12-21, chg_lightnovelreader_034
+
+| Page location | Claim | Source |
+| --- | --- | --- |
+| Header | Describes code at base `e192d7c`. | `git log`: last implementation commit of chg_lightnovelreader_034. |
+| Bluetooth bullet | Metadata is unit-tested only, not seen on a car or headset. | server2 run `7a1ba745-b0f3-4d6a-b213-97948b786d18`: `SERVER2_RESULT_GATE` passed with executed 380, minimum 380; no device check was made. |
