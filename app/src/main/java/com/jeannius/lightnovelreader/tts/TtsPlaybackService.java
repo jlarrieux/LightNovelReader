@@ -439,7 +439,29 @@ public class TtsPlaybackService extends Service {
             audioCacheManager.touchAccess(cacheKey);
             fireStateChanged(TtsPlaybackState.BUFFERING, chapterUrl);
             updateNotification();
-            player.setMediaItem(MediaItem.fromUri(audioFile.toURI().toString()));
+            String extractedChapter = ChapterLabelExtractor.extractChapterFromTitle(novelTitle);
+            String mediaNovelTitle = novelTitle != null ? novelTitle : "Light Novel Reader";
+            String mediaChapterLabel = chapterLabel;
+            if (extractedChapter != null) {
+                int chapterStart = novelTitle.toLowerCase().indexOf("chapter");
+                if (chapterStart > 0) {
+                    mediaNovelTitle = novelTitle.substring(0, chapterStart).trim();
+                    if (mediaNovelTitle.endsWith("-")) {
+                        mediaNovelTitle = mediaNovelTitle.substring(0,
+                                mediaNovelTitle.length() - 1).trim();
+                    }
+                    int hostSeparator = mediaNovelTitle.lastIndexOf(" - ");
+                    if (hostSeparator > 0) {
+                        mediaNovelTitle = mediaNovelTitle.substring(0, hostSeparator);
+                    }
+                }
+                mediaChapterLabel = extractedChapter;
+            } else {
+                int hostSeparator = mediaNovelTitle.lastIndexOf(" - ");
+                if (hostSeparator > 0) mediaNovelTitle = mediaNovelTitle.substring(0, hostSeparator);
+            }
+            player.setMediaItem(PlaybackMediaItemFactory.create(audioFile.toURI().toString(),
+                    mediaNovelTitle, mediaChapterLabel));
             player.prepare();
             player.play();
             return true;
@@ -846,7 +868,8 @@ public class TtsPlaybackService extends Service {
                     && !candidate.notificationText.isEmpty()
                     ? candidate.notificationText : nextUrl;
             audioCacheManager.touchAccess(nextKey);
-            player.setMediaItem(MediaItem.fromUri(snapshot.file.toURI().toString()));
+            player.setMediaItem(PlaybackMediaItemFactory.create(snapshot.file.toURI().toString(),
+                    novelTitle, chapterLabel));
             player.prepare();
             updateNotification();
             pendingReadingPositionCandidate = candidate;

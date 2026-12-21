@@ -68,7 +68,7 @@ public class BackupRestoreDocumentationTest {
     public void readmeStatesInventoryAndSQLiteVerificationBoundary() throws Exception {
         String readme = read(Paths.get("../README.md"));
 
-        assertTrue(readme.contains("376 declared tests in 35 Java/Kotlin test files"));
+        assertTrue(readme.contains("378 declared tests in 36 Java/Kotlin test files"));
         assertTrue(readme.contains("The server2 JVM suite does not execute the real playback service, the actual SQLite copy-row save, or screen-off listening; only phone checks cover those behaviors, which the Overlord adds to T007."));
         assertTrue(readme.contains("does not execute SQLite snapshot filtering"));
         assertTrue(readme.contains("Android file restore"));

@@ -225,6 +225,9 @@ public class ChapterAutoAdvancePolicyTest {
         playerCalls.verify(fixture.player).prepare();
         playerCalls.verify(fixture.player).play();
         assertSame(parsedUri, mediaItem.getValue().localConfiguration.uri);
+        assertEquals("Chapter 2", mediaItem.getValue().mediaMetadata.title.toString());
+        assertEquals("Novel title", mediaItem.getValue().mediaMetadata.artist.toString());
+        assertEquals(Integer.valueOf(2), mediaItem.getValue().mediaMetadata.trackNumber);
 
         List<TtsPlaybackState> states = new ArrayList<>();
         List<String> progressEvents = new ArrayList<>();
@@ -430,6 +433,8 @@ public class ChapterAutoAdvancePolicyTest {
     public void openingAnotherIdentityDoesNotRelabelAudioUntilManualPlaybackStarts()
             throws Exception {
         ServiceFixture fixture = newServiceFixture();
+        fixture.service.setChapterInfo("Novel title - example.com - Chapter 7",
+                "https://example.com/chapter-7");
         AudioCacheManager.CacheSnapshot canonicalNext = fixture.storeAudio("canonical-next-key");
         AudioCacheManager.CacheSnapshot manualAudio = fixture.storeAudio("manual-copy-key");
         setCurrentChapter(fixture.service, "canonical-chapter", "current-key");
@@ -453,6 +458,12 @@ public class ChapterAutoAdvancePolicyTest {
             uriParser.when(() -> Uri.parse(audioUri)).thenReturn(parsedUri);
             assertTrue(fixture.service.play("copy-chapter", "manual-copy-key", 91L));
             assertNull(fixture.service.getPlayingReplayCopyId());
+            ArgumentCaptor<MediaItem> mediaItem = ArgumentCaptor.forClass(MediaItem.class);
+            verify(fixture.player).setMediaItem(mediaItem.capture());
+            assertEquals("Chapter 7", mediaItem.getValue().mediaMetadata.title.toString());
+            assertEquals("Novel title", mediaItem.getValue().mediaMetadata.artist.toString());
+            assertEquals("Novel title", mediaItem.getValue().mediaMetadata.albumTitle.toString());
+            assertEquals(Integer.valueOf(7), mediaItem.getValue().mediaMetadata.trackNumber);
             fixture.service.createPlayerListener().onIsPlayingChanged(true);
         }
 
