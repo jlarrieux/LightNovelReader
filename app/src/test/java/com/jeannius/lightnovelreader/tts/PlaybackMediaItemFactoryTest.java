@@ -28,4 +28,21 @@ public class PlaybackMediaItemFactoryTest {
         assertEquals("Prologue", item.mediaMetadata.title.toString());
         assertNull(item.mediaMetadata.trackNumber);
     }
+
+    @Test
+    public void usesNovelNameInsteadOfUrlWhenChapterLabelIsUnavailable() {
+        MediaItem item = PlaybackMediaItemFactory.create("file:///chapter.mp3",
+                "My Novel", "https://example.com/novel/chapter");
+
+        assertEquals("My Novel", item.mediaMetadata.title.toString());
+        assertEquals("My Novel", item.mediaMetadata.artist.toString());
+    }
+
+    @Test
+    public void derivesNovelNameForEverySupportedChapterMarker() {
+        assertEquals("My Novel", PlaybackMediaItemFactory.novelNameFromTitleAndHost(
+                "My Novel - example.com - Ch. 12: Start", "Chapter 12"));
+        assertEquals("My Novel", PlaybackMediaItemFactory.novelNameFromTitleAndHost(
+                "My Novel - example.com - Ch 13: Start", "Chapter 13"));
+    }
 }

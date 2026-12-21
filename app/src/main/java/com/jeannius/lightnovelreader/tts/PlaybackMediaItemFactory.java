@@ -11,7 +11,8 @@ final class PlaybackMediaItemFactory {
 
     static MediaItem create(String uri, String novelName, String chapterLabel) {
         String extractedChapter = ChapterLabelExtractor.extractChapterFromTitle(chapterLabel);
-        String title = extractedChapter != null ? extractedChapter : chapterLabel;
+        String title = extractedChapter != null ? extractedChapter : readableChapterLabel(
+                chapterLabel, novelName);
         Integer trackNumber = extractTrackNumber(extractedChapter);
         MediaMetadata.Builder metadata = new MediaMetadata.Builder()
                 .setTitle(title)
@@ -19,6 +20,33 @@ final class PlaybackMediaItemFactory {
                 .setAlbumTitle(novelName);
         if (trackNumber != null) metadata.setTrackNumber(trackNumber);
         return new MediaItem.Builder().setUri(uri).setMediaMetadata(metadata.build()).build();
+    }
+
+    static String novelNameFromTitleAndHost(String titleAndHost, String extractedChapter) {
+        if (titleAndHost == null || titleAndHost.isEmpty()) return "Light Novel Reader";
+        String novelName = titleAndHost;
+        if (extractedChapter != null) {
+            String lower = titleAndHost.toLowerCase();
+            int marker = lower.indexOf("chapter");
+            if (marker < 0) marker = lower.indexOf("ch.");
+            if (marker < 0) marker = lower.indexOf("ch ");
+            if (marker > 0) novelName = titleAndHost.substring(0, marker);
+        }
+        novelName = novelName.trim();
+        while (novelName.endsWith("-") || novelName.endsWith(".")) {
+            novelName = novelName.substring(0, novelName.length() - 1).trim();
+        }
+        int hostSeparator = novelName.lastIndexOf(" - ");
+        if (hostSeparator > 0) novelName = novelName.substring(0, hostSeparator).trim();
+        return novelName.isEmpty() ? "Light Novel Reader" : novelName;
+    }
+
+    private static String readableChapterLabel(String chapterLabel, String novelName) {
+        if (chapterLabel == null || chapterLabel.isEmpty()
+                || chapterLabel.contains("://")) {
+            return novelName == null || novelName.isEmpty() ? "Light Novel Reader" : novelName;
+        }
+        return chapterLabel;
     }
 
     private static Integer extractTrackNumber(String chapterLabel) {

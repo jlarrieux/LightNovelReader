@@ -440,26 +440,9 @@ public class TtsPlaybackService extends Service {
             fireStateChanged(TtsPlaybackState.BUFFERING, chapterUrl);
             updateNotification();
             String extractedChapter = ChapterLabelExtractor.extractChapterFromTitle(novelTitle);
-            String mediaNovelTitle = novelTitle != null ? novelTitle : "Light Novel Reader";
-            String mediaChapterLabel = chapterLabel;
-            if (extractedChapter != null) {
-                int chapterStart = novelTitle.toLowerCase().indexOf("chapter");
-                if (chapterStart > 0) {
-                    mediaNovelTitle = novelTitle.substring(0, chapterStart).trim();
-                    if (mediaNovelTitle.endsWith("-")) {
-                        mediaNovelTitle = mediaNovelTitle.substring(0,
-                                mediaNovelTitle.length() - 1).trim();
-                    }
-                    int hostSeparator = mediaNovelTitle.lastIndexOf(" - ");
-                    if (hostSeparator > 0) {
-                        mediaNovelTitle = mediaNovelTitle.substring(0, hostSeparator);
-                    }
-                }
-                mediaChapterLabel = extractedChapter;
-            } else {
-                int hostSeparator = mediaNovelTitle.lastIndexOf(" - ");
-                if (hostSeparator > 0) mediaNovelTitle = mediaNovelTitle.substring(0, hostSeparator);
-            }
+            String mediaNovelTitle = PlaybackMediaItemFactory.novelNameFromTitleAndHost(
+                    novelTitle, extractedChapter);
+            String mediaChapterLabel = extractedChapter != null ? extractedChapter : chapterLabel;
             player.setMediaItem(PlaybackMediaItemFactory.create(audioFile.toURI().toString(),
                     mediaNovelTitle, mediaChapterLabel));
             player.prepare();

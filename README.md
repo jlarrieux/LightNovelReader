@@ -45,7 +45,7 @@ Google Drive uploads a temporary sibling database snapshot with replay rows remo
 
 Android Auto Backup and device transfer remain enabled with the existing file-level database rules. Android may carry replay rows because it backs up the database file; XML include/exclude rules cannot filter individual rows. Returned rows behave as ordinary replay copies, retaining their parent ID, unique parent index, and remembered start URL, so they remain linked and usable; deleting the canonical parent still removes its copy through the existing cascade. No custom `BackupAgent` filters database rows. Nothing in the shared position files refers to a replay-copy ID; copy-reader identity is held in transient fragment arguments and saved state. Choosing Settings clears the reader back stack, and a successful Drive restore clears transient reader navigation again.
 
-The JVM suite has 378 declared tests in 36 Java/Kotlin test files. The server2 JVM suite does not execute the real playback service, the actual SQLite copy-row save, or screen-off listening; only phone checks cover those behaviors, which the Overlord adds to T007. It also does not execute SQLite snapshot filtering, Android file restore, foreign-key cascade behavior, or migration of an old Drive database; those need phone checks. Real-device behavior is unverified, and nothing was compiled for this change. The backup rule files leave Android’s default domains included, with nothing excluded. Source stores novel titles and links, current reading positions, personal notes, the audio server address, and audio job queue files in app data. Rendered audio is stored in the app cache. A source search found no stored credential. Which of these items Android actually restores has not been verified. Whether any saved novel link uses HTTP has not been verified.
+The JVM suite has 380 declared tests in 36 Java/Kotlin test files. The server2 JVM suite does not execute the real playback service, the actual SQLite copy-row save, or screen-off listening; only phone checks cover those behaviors, which the Overlord adds to T007. It also does not execute SQLite snapshot filtering, Android file restore, foreign-key cascade behavior, or migration of an old Drive database; those need phone checks. Real-device behavior is unverified, and nothing was compiled for this change. The backup rule files leave Android’s default domains included, with nothing excluded. Source stores novel titles and links, current reading positions, personal notes, the audio server address, and audio job queue files in app data. Rendered audio is stored in the app cache. A source search found no stored credential. Which of these items Android actually restores has not been verified. Whether any saved novel link uses HTTP has not been verified.
 
 Cleartext traffic remains allowed because the default audio server address is HTTP on the private network. That default is set in `TtsServerConfig` (`app/src/main/java/com/jeannius/lightnovelreader/tts/TtsServerConfig.java`). Android network security rules cannot name address ranges.
 
@@ -295,8 +295,8 @@ directory entry.
 Never run this generation command in the normal checkout or leave the
 temporary default-path file there.
 
-The current minimum is 378 executed, non-skipped test cases: the reviewed
-inventory contains 378 `@Test` declarations in 36 Java/Kotlin test files. The
+The current minimum is 380 executed, non-skipped test cases: the reviewed
+inventory contains 380 `@Test` declarations in 36 Java/Kotlin test files. The
 entry script checks both Gradle XML results and that source inventory. When a
 test is added, raise the committed floor to the new reviewed inventory count
 in the same change; never lower it or use exclusions to pass. The root
