@@ -24,7 +24,7 @@
 <main>
   <header>
     <h1>LightNovelReader</h1>
-    <p class="meta">Project status · updated 2026-12-21 · describes code at base <code>e192d7c</code></p>
+    <p class="meta">Project status · updated 2026-12-26 · describes code at base <code>2e56e77</code></p>
     <p>The name describes an app for reading light novels. This is the writer’s reading of the name.</p>
   </header>
 
@@ -68,6 +68,7 @@
   <section>
     <h2>Open checks</h2>
     <ul>
+      <li>The new Arcane Arsenal logo (adaptive launcher icon, start screen and About page) is merged as 2e56e77; a signed debug APK exists but is not installed on the Pixel yet, and the splash on Android 12 and later has not been looked at on a device: <code>6b2fd47bed20812ecb2ecd3a</code>.</li>
       <li>Checked on an emulator 2026-12-11, not on the Pixel: the next cached chapter plays when one ends.</li>
       <li>A library novel can have one replay copy ("&lt;title&gt; (replay)") that is created, reset and deleted from the long-press menu; it opens at a starting chapter the user picks the first time and saves only to its own row, and nothing has been tried on a device: <code>6b1d7708ebaf4ed0511870f5</code>.</li>
       <li>A replay copy now keeps playing chapter after chapter (also with the screen off) and saves only to its own row, never the original novel's; unit-tested only, and the tests do not run the real playback service or SQLite, so screen-off listening in a copy needs a phone check: <code>6b1d770febaf4ed0511870f7</code>.</li>
