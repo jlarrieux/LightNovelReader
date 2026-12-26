@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "authority_ref": "refs/heads/main",
+  "granted_at": "2026-12-26T15:33:10Z",
+  "scope": "nested-worktrees",
+  "nomenclature": {
+    "branch_template": "<book-title>--<chapter>",
+    "path_template": ".worktrees/<book-title>--<chapter>",
+    "collision_key": "book-title+chapter"
+  }
+}
