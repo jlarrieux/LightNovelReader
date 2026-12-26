@@ -60,7 +60,7 @@ A new Kotlin class `com.jeannius.lightnovelreader.fragments.AboutFragment` SHALL
 
 `AboutScreen` SHALL NOT read `SharedPreferences`, SHALL NOT launch coroutines, SHALL NOT hold a reference to a `Fragment` / `Activity` / `ViewModel`. All state comes via parameters and flows out via `onThemeModeChange`.
 
-#### Scenario: AboutScreen renders the full brand logo JPEG
+#### Scenario: AboutScreen renders the full brand logo
 
 - **WHEN** `AboutScreen(themeMode = "system", onThemeModeChange = {})` composes
 - **THEN** an `Image` node whose painter is `painterResource(R.drawable.brand_logo)` is present in the composition tree
