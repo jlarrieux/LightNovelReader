@@ -200,7 +200,7 @@ Permitted edits in this slice are exactly:
 - `AndroidManifest.xml` (one new `android:theme` attribute on the launcher activity).
 - `res/values/themes.xml` and `res/values-v31/themes.xml` if present (edit existing `Theme.App.Starting` splash background to `@color/brand_arcane_purple`; retain its parent and `postSplashScreenTheme`).
 - `res/values/colors.xml` (keep `brand_cyan` and add `brand_arcane_purple` with value `#270330`).
-- `res/drawable-nodpi/brand_logo.png` (derived from the Arcane Arsenal artwork, source picture sha256 800f691078b9fb496c5755865b86e89695800bf4046c6d34ba354195711c1870, kept outside the repository; replaces the prior `brand_logo.jpg`).
+- `res/drawable-nodpi/brand_logo.webp` (lossy WebP, 1024x1024, derived from the Arcane Arsenal artwork, source picture sha256 800f691078b9fb496c5755865b86e89695800bf4046c6d34ba354195711c1870, kept outside the repository; replaces the prior `brand_logo.jpg`).
 - `res/drawable-nodpi/ic_launcher_foreground.png` (artwork on its own dark-purple square, colour-matched to `@color/brand_arcane_purple`, with a feathered edge that fades to transparent, the opaque part inside the central 66×66 dp safe area; adaptive and splash artwork, replacing the same-named vector XML resources under `drawable/` and `drawable-v24/`).
 - `res/mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml` (adaptive icons using the purple background and PNG foreground).
 - `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png`, `ic_launcher_round.png` (generated raster fallbacks).
