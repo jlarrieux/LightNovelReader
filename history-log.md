@@ -4,6 +4,7 @@ Append-only, newest first. Current state is in `status.md`.
 
 ## Index
 
+- 2026-12-26 chg_lightnovelreader__arcane_arsenal_logo_b_001: Jean's Arcane Arsenal logo in the launcher icon, start screen and About page
 - 2026-12-21 chg_lightnovelreader_034: novel name and chapter sent to Bluetooth through the media session
 - 2026-12-16 chg_lightnovelreader_033: a Janus test declaration and inventory for the emulator-migration pair
 - 2026-12-16 chg_lightnovelreader_032: the service looks up the next chapter for a chapter opened by hand
@@ -36,6 +37,12 @@ Append-only, newest first. Current state is in `status.md`.
 - 2026-12-05 chg_lightnovelreader_005: where builds and tests run
 - 2026-12-04 chg_lightnovelreader_004: temporary server2 unit-test route
 - 2026-12-04 chg_lightnovelreader_003: unit-test class-initialization repair
+
+## 2026-12-26 chg_lightnovelreader__arcane_arsenal_logo_b_001: Jean's Arcane Arsenal logo in the launcher icon, start screen and About page
+
+Merge commit `2e56e77ace5c331ea384e5db07095b4d0be41ad8` (parents `7af9c90` and the approved head `999a60ceb1111da87a75fc96765546d909a75cf1`; closeout follows); Akasha `6b2fd47bed20812ecb2ecd3a`. Talit hotfix with a director, `gpt-6-luna` for all roles, Overlord `overlord-royalroadreader-ae5e`. The Reading and media Strategist assigned it (daily-advisor GO 2026-12-26 8:51 AM CST) on Jean's words: "have codex re-design the logo for lightnovel reader please (I have moved to v2 now, but I want a much better logo)", his choice "Arcane arsenal!". Adaptive launcher icons (purple background #270330 and a foreground PNG), regenerated density PNGs, the same foreground on the start screen, and a lossy WebP About logo (`brand_logo.webp`); `brand_cyan` and its test untouched; no Kotlin changed; the `compose-foundation` spec edited in place. The source picture (sha256 `800f691078b9fb496c5755865b86e89695800bf4046c6d34ba354195711c1870`) is kept outside the repository, because with it the review diff needed 19 chunks against a limit of 16; task `6b2ffaa2ed20812ecb2ecd58` commits it separately. Images were generated on server2 in throwaway containers. Course of the change: a first change (`chg_lightnovelreader__arcane_arsenal_logo_001`, heads `b486153e` and `436ddb9b`) was withheld on diff size and then on a baseline fault I caused (the source picture had been copied into the worktree before bootstrap, so the review baseline recorded it as untracked work and could not reconcile it once it left the tree); it was abandoned one-for-one with an advisor GO and kept on branch `lightnovelreader--arcane-arsenal-logo`. The successor carried `436ddb9b` by `git read-tree` (tree equal, diff 0) and then went through four review rounds on true wording findings (round icons "the same PNG", foreground "transparent-edged", the About scenario titled JPEG) and one size finding (the About PNG patch split into 6 fragments, fixed with the WebP); the second reader read every sentence of the two edited requirements against the files.
+
+Proof: server2 run `12bd8c0c-00a2-4655-8383-128d91a5d9c3` on `999a60ce` (full unit suite): 380 of 380, build and test passed, cleanup complete, disk floor not crossed. Debug APK built on server2 by one direct Docker run Homelab approved (script `apk_build_direct.sh`, sha256 `af83c825edf0b260db851d51bfcfa29d0a0bb0c29662153d02e144428442a072`, lock held about 4 min 34 s, readback containers 0, image gone, parent gone), signed on the laptop with the key of the installed v2 (certificate SHA-256 `1e7e51a95c14db378b089a70ef6329d6c7f47afc522408d285c1621e25084f50`), APK sha256 `e9d7bb4f07a9e8c33b207b10ac0f1887f8cc946c9d4e55c3e92ef2d95530437d`. The APK's dex strings equal those of the older laptop build `9fe99dae…` apart from the new colour name and D8 metadata. Install on Jean's phone: not done at this entry (the phone was not connected); the splash on Android 12 and later is not yet looked at on a device.
 
 ## 2026-12-21 chg_lightnovelreader_034: novel name and chapter sent to Bluetooth through the media session
 
