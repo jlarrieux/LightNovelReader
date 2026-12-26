@@ -105,27 +105,25 @@ No other entry points (bottom nav tab, overflow menu, deep link, launcher shortc
 
 ### Requirement: Brand launcher icon and splash wired to new assets
 
-The app's launcher icon SHALL use PNG bitmaps derived directly from `branding/logo.jpg` at each standard density bucket (`mipmap-mdpi/ic_launcher.png` at 48×48 px, `-hdpi` 72×72, `-xhdpi` 96×96, `-xxhdpi` 144×144, `-xxxhdpi` 192×192) and the same PNG also saved as `ic_launcher_round.png` in each density. The bitmaps SHALL be a square crop of the central icon tile from the JPEG, rescaled to the target density. This preserves brand fidelity (the full phoenix + dragon + book + waveform art from `branding/logo.jpg`) at the cost of not being a Material 3 "adaptive" icon.
+The app's launcher icon SHALL use PNG bitmaps derived directly from the Arcane Arsenal artwork (source picture sha256 800f691078b9fb496c5755865b86e89695800bf4046c6d34ba354195711c1870, kept outside the repository) at each standard density bucket (`mipmap-mdpi/ic_launcher.png` at 48×48 px, `-hdpi` 72×72, `-xhdpi` 96×96, `-xxhdpi` 144×144, `-xxxhdpi` 192×192) and the same PNG also saved as `ic_launcher_round.png` in each density. The bitmaps SHALL be square crops of the central icon artwork, rescaled to the target density. The launcher SHALL also provide adaptive icon XML resources at `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml`, each using the solid `@color/brand_arcane_purple` background and `@drawable/ic_launcher_foreground` foreground. The foreground artwork SHALL fit within the central 66×66 dp safe area of the 108×108 dp adaptive icon viewport so that the sword, staff and book are not cut off by a round mask.
 
-The `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` files SHALL NOT exist (either removed if present, or never created). Without adaptive XMLs on API 26+, the launcher falls back to the density-bucket PNGs directly. This is a deliberate trade-off: the JPEG does not satisfy the adaptive-icon foreground-transparency requirement, and a simplified vector silhouette loses too much brand recognition. A future follow-on slice MAY introduce a proper adaptive icon with a hand-crafted vector foreground; this slice does not.
+`res/drawable-nodpi/ic_launcher_foreground.png` SHALL contain the transparent-edged foreground artwork. It is referenced by both adaptive launcher icons and `windowSplashScreenAnimatedIcon`.
 
-`res/drawable/ic_launcher_foreground.xml` MAY still be produced for use as `windowSplashScreenAnimatedIcon` (splash-specific), but it is NOT referenced by any launcher-icon resource.
-
-Splash SHALL use `androidx.core:core-splashscreen:1.0.1`. A new style `Theme.App.Starting` SHALL be defined in `app/src/main/res/values/themes.xml` (and `values-v31/themes.xml` if that file exists) with parent `Theme.SplashScreen`, `windowSplashScreenBackground = @color/brand_cyan`, `windowSplashScreenAnimatedIcon = @drawable/ic_launcher_foreground`, and `postSplashScreenTheme = @style/Theme.LightNovelReader.NoActionBar` (the existing MainActivity theme value, so the splash-to-main handoff preserves the pre-slice no-action-bar chrome that the activity relies on).
+Splash SHALL use `androidx.core:core-splashscreen:1.0.1`. A new style `Theme.App.Starting` SHALL be defined in `app/src/main/res/values/themes.xml` (and `values-v31/themes.xml` if that file exists) with parent `Theme.SplashScreen`, `windowSplashScreenBackground = @color/brand_arcane_purple`, `windowSplashScreenAnimatedIcon = @drawable/ic_launcher_foreground`, and `postSplashScreenTheme = @style/Theme.LightNovelReader.NoActionBar` (the existing MainActivity theme value, so the splash-to-main handoff preserves the pre-slice no-action-bar chrome that the activity relies on).
 
 The splash theme SHALL be applied ONLY to the launcher activity by CHANGING the existing `android:theme` attribute on `<activity android:name=".MainActivityWithBottomNav">` from `@style/Theme.LightNovelReader.NoActionBar` to `@style/Theme.App.Starting`. The `<application>` element's existing `android:theme="@style/Theme.LightNovelReader"` SHALL remain unchanged. No other activities exist today; any future activity added to the manifest inherits the `<application>` theme and NOT the splash theme. The activity's prior NoActionBar behavior is preserved via `postSplashScreenTheme`.
 
 `MainActivityWithBottomNav.java`'s `onCreate(Bundle?)` SHALL call `androidx.core.splashscreen.SplashScreen.installSplashScreen(this)` as its FIRST statement, BEFORE `super.onCreate(savedInstanceState)`. No other changes to that method.
 
-#### Scenario: Launcher icon uses density-bucket PNGs derived from the brand logo
+#### Scenario: Launcher icon uses density-bucket PNGs derived from the Arcane Arsenal art
 
 - **WHEN** the Android launcher renders the app icon at any density
-- **THEN** the rendered pixels are sourced from `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png` / `ic_launcher_round.png`, each a square crop of `branding/logo.jpg` rescaled to the matching density (48/72/96/144/192 px)
+- **THEN** the rendered pixels are sourced from `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png` / `ic_launcher_round.png`, each derived from the Arcane Arsenal artwork (source picture sha256 800f691078b9fb496c5755865b86e89695800bf4046c6d34ba354195711c1870, kept outside the repository) and rescaled to the matching density (48/72/96/144/192 px)
 
-#### Scenario: No adaptive-icon XMLs present
+#### Scenario: Adaptive icons use the safe foreground art and solid brand background
 
 - **WHEN** `res/mipmap-anydpi-v26/` is inspected
-- **THEN** neither `ic_launcher.xml` nor `ic_launcher_round.xml` exists in that directory
+- **THEN** `ic_launcher.xml` and `ic_launcher_round.xml` exist as adaptive icons using `@color/brand_arcane_purple` and `@drawable/ic_launcher_foreground`, with the foreground artwork inside the central 66×66 dp safe area
 
 #### Scenario: Splash theme is activity-scoped, not application-scoped
 
@@ -189,7 +187,7 @@ This slice SHALL NOT edit:
 - `LibraryFragment.java`, `NovelListFragment.java`, `ParsersFragment.java`, `ReaderFragment.java`, `SpeedPickerDialogFragment.java`.
 - Any file under `com.jeannius.lightnovelreader.tts`, `.sync`, `.database`, `.model`, `.adapter`, `.Interface`, `.DialogFragment`, `.utils`, `.web_parsers`, or the root `TtsPlaybackService.java` / `TtsJobClient.java` / `AudioCacheManager.java` / `TtsOfflineQueue.java` / `URLHandler.java` / `JeanniusLogger.java` / `SaverLoaderUtils.java`.
 - Any XML layout OTHER than `fragment_settings.xml`.
-- Any string / color / dimen resource OTHER than (a) the new additions `brand_cyan`, `ic_launcher_foreground`, `brand_logo`; AND (b) the `app_name` string modified to `LightNovelReader V2` per the V2-preview-identity requirement.
+- Any string / color / dimen resource OTHER than (a) the existing `brand_cyan` and new `brand_arcane_purple` colors, and (b) the `app_name` string modified to `LightNovelReader V2` per the V2-preview-identity requirement.
 
 Permitted edits in this slice are exactly:
 - Project-root `build.gradle` (Kotlin plugin `apply false` + version declarations — required by AGP 9+; see "Kotlin and Compose toolchain configured" requirement).
@@ -200,12 +198,12 @@ Permitted edits in this slice are exactly:
 - `MainActivityWithBottomNav.java` (single new line + import for `installSplashScreen`).
 - `fragment_settings.xml` (one appended TextView).
 - `AndroidManifest.xml` (one new `android:theme` attribute on the launcher activity).
-- `res/values/themes.xml` and `res/values-v31/themes.xml` if present (new `Theme.App.Starting` style, no edits to existing styles).
-- `res/values/colors.xml` (add `brand_cyan`).
-- `res/drawable-nodpi/brand_logo.jpg` (copy of `branding/logo.jpg`).
-- `res/drawable/ic_launcher_foreground.xml` (new vector).
-- `res/mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml` — DELETED if they previously existed (per the "Brand launcher icon" requirement's PNG-only path). The repo MAY still have these files in `git log` history; they MUST NOT exist in the working tree after this slice lands.
-- `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png`, `ic_launcher_round.png` (regenerated raster fallbacks).
+- `res/values/themes.xml` and `res/values-v31/themes.xml` if present (edit existing `Theme.App.Starting` splash background to `@color/brand_arcane_purple`; retain its parent and `postSplashScreenTheme`).
+- `res/values/colors.xml` (keep `brand_cyan` and add `brand_arcane_purple` with value `#270330`).
+- `res/drawable-nodpi/brand_logo.png` (derived from the Arcane Arsenal artwork, source picture sha256 800f691078b9fb496c5755865b86e89695800bf4046c6d34ba354195711c1870, kept outside the repository; replaces the prior `brand_logo.jpg`).
+- `res/drawable-nodpi/ic_launcher_foreground.png` (transparent-edged adaptive and splash artwork, replacing the same-named vector XML resources under `drawable/` and `drawable-v24/`).
+- `res/mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml` (adaptive icons using the purple background and PNG foreground).
+- `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png`, `ic_launcher_round.png` (generated raster fallbacks).
 
 #### Scenario: Pre-existing business-logic files are untouched
 

@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="brand_cyan">#3DD2F0</color>
+    <color name="brand_arcane_purple">#270330</color>
 </resources>
